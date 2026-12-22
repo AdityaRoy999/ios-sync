@@ -1350,10 +1350,16 @@ body[data-sidebar="closed"] #sidebar {
   transform: translateX(-50%);
   width: min(510px, calc(100% - 52px));
   padding: 10px 17px 12px;
-  background: linear-gradient(160deg, #393940b8, #17171ac9);
-  backdrop-filter: blur(28px) saturate(160%);
+  background:
+    radial-gradient(ellipse at 12% 0%, #ffffff1a, transparent 60%),
+    linear-gradient(150deg, #ffffff0c, transparent 55%, #ffffff0a), #11111670;
+  backdrop-filter: blur(26px) saturate(155%) brightness(0.83);
+  text-shadow: 0 1px 4px #0006;
   border-radius: 25px;
-  box-shadow: 0 10px 40px #0005;
+  box-shadow:
+    inset 0 1px 1px #ffffff40,
+    inset 0 -1px 1px #ffffff12,
+    0 12px 36px #0004;
   transition: opacity 200ms var(--timing);
 }
 .quiet #player:not(:hover):not(:focus-visible):not(:has(:focus-visible)) {
@@ -1393,8 +1399,52 @@ body[data-sidebar="closed"] #sidebar {
   width: 20px;
   height: 20px;
 }
+#playerValue {
+  position: absolute;
+  bottom: calc(100% + 9px);
+  transform: translateX(-50%);
+  pointer-events: none;
+  border-radius: 18px;
+  background: #15151bbb;
+  backdrop-filter: blur(20px) saturate(140%);
+  box-shadow:
+    inset 0 1px 1px #ffffff32,
+    0 4px 15px #0003;
+  font-weight: 560;
+  font-size: 12px;
+  padding: 7px 12px;
+  font-variant-numeric: tabular-nums;
+}
+#player #speed {
+  position: relative;
+  overflow: hidden;
+  min-height: 32px;
+  padding-inline: 9px;
+  background: #ffffff0f;
+  box-shadow: inset 0 1px 1px #ffffff17;
+}
+#player #speed:hover {
+  background: #ffffff20;
+}
+#speed span {
+  display: block;
+  width: 37px;
+  font-variant-numeric: tabular-nums;
+}
+#speed .oldSpeed {
+  position: absolute;
+  right: 9px;
+  pointer-events: none;
+}
+#player #speed .icon {
+  width: 17px;
+  height: 17px;
+}
 #player #playPause {
-  background: white;
+  background: linear-gradient(155deg, #fff, #ffffffd9);
+  box-shadow:
+    inset 0 1px 1px white,
+    0 2px 9px #0002;
   color: #161619;
   width: 39px;
   height: 39px;
@@ -1426,6 +1476,13 @@ body[data-sidebar="closed"] #sidebar {
   background: white;
   border-radius: 50%;
   margin-top: -3.5px;
+  box-shadow: 0 1px 5px #0004;
+  transition: transform 150ms var(--timing);
+}
+@media (prefers-reduced-motion: no-preference) {
+  #player input:active::-webkit-slider-thumb {
+    transform: scale(1.22);
+  }
 }
 #seek {
   flex: 1;
@@ -1442,6 +1499,7 @@ body[data-sidebar="closed"] #sidebar {
   }
 }
 @media (prefers-reduced-transparency: reduce) {
+  #playerValue,
   #player,
   #dates,
   #railDate {

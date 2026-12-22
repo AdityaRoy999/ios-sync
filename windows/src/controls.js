@@ -291,6 +291,8 @@ function stopPlayback() {
     old.removeAttribute("src");
     old.load();
   }
+  clearTimeout(feedbackTimer);
+  $("playerValue").hidden = true;
   $("player").hidden = true;
   $("stage").classList.remove("quiet");
 }
@@ -362,7 +364,86 @@ function playbackKeys(e) {
   e.preventDefault();
   return true;
 }
+// Keep the actual audio level and seek position in lockstep with the pointer.
+// Animate the feedback independently, including changes made by keyboard.
+let feedbackTimer;
+function rangeFeedback(input) {
+  const bubble = $("playerValue");
+  const isVolume = input.id === "loudness";
+  const fraction = Number(input.value);
+  const text = isVolume
+    ? Math.round(100 * fraction) + "%"
+    : clockLabel(fraction * (currentVideo?.duration || 0));
+  input.setAttribute("aria-valuetext", text);
+  const rect = input.getBoundingClientRect(),
+    panel = $("player").getBoundingClientRect();
+  const x = rect.left - panel.left + 5.5 + fraction * (rect.width - 11);
+  bubble.style.left = Math.min(panel.width - 34, Math.max(34, x)) + "px";
+  bubble.textContent = text;
+  if (bubble.hidden || bubble.dataset.source !== input.id) {
+    bubble.hidden = false;
+    bubble.dataset.source = input.id;
+    sheetMotion(
+      bubble,
+      (p) =>
+        "translate(-50%," +
+        (1 - p) * 5 +
+        "px) scale(" +
+        (0.94 + 0.06 * p) +
+        ")",
+      165,
+      0,
+    );
+  }
+  clearTimeout(feedbackTimer);
+  feedbackTimer = setTimeout(() => {
+    bubble.hidden = true;
+  }, 700);
+}
+function respondToPress(input) {
+  if (reduced.matches) return;
+  input.getAnimations().forEach((a) => a.cancel());
+  input.animate(
+    [
+      { transform: "scaleY(1)" },
+      { transform: "scaleY(1.32)", offset: 0.32 },
+      { transform: "scaleY(1)" },
+    ],
+    { duration: 245, easing: "cubic-bezier(.25,.7,.35,1)" },
+  );
+}
+function showSpeed() {
+  const button = $("speed"),
+    value = button.querySelector("span");
+  const old = value.textContent;
+  value.textContent = speed + "×";
+  button.setAttribute("aria-label", "Playback speed " + speed + " times");
+  button.querySelector(".oldSpeed")?.remove();
+  if (reduced.matches) return;
+  const ghost = document.createElement("span");
+  ghost.className = "oldSpeed";
+  ghost.textContent = old;
+  ghost.setAttribute("aria-hidden", "true");
+  button.append(ghost);
+  const exit = ghost.animate(
+    [
+      { transform: "translateY(0)", opacity: 1 },
+      { transform: "translateY(-8px)", opacity: 0 },
+    ],
+    { duration: 125, easing: "ease-out", fill: "forwards" },
+  );
+  exit.onfinish = () => ghost.remove();
+  sheetMotion(value, (p) => "translateY(" + (1 - p) * 9 + "px)", 225, 0);
+}
 function wirePlayer() {
+  for (const id of ["loudness", "seek"]) {
+    const input = $(id);
+    input.addEventListener("pointerdown", () => respondToPress(input));
+    input.addEventListener("keydown", (e) => {
+      if (e.key.startsWith("Arrow")) respondToPress(input);
+    });
+    input.addEventListener("input", () => rangeFeedback(input));
+  }
   $("stage").onpointermove = wakePlayer;
   $("stage").onpointerdown = wakePlayer;
   $("viewer").addEventListener("cancel", (e) => {
@@ -378,6 +459,8 @@ function wirePlayer() {
       muted = false;
     } else muted = !muted;
     updateSound();
+    respondToPress($("loudness"));
+    rangeFeedback($("loudness"));
   };
   $("loudness").oninput = (e) => {
     volume = Number(e.target.value);
@@ -396,7 +479,7 @@ function wirePlayer() {
     const speeds = [0.5, 0.75, 1, 1.25, 1.5, 2];
     speed = speeds[(speeds.indexOf(speed) + 1) % speeds.length];
     if (currentVideo) currentVideo.playbackRate = speed;
-    $("speed").querySelector("span").textContent = speed + "×";
+    showSpeed();
   };
   $("expand").onclick = async () => {
     try {
