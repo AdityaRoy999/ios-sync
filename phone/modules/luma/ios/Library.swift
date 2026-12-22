@@ -2,6 +2,7 @@ import Photos
 import PhotosUI
 import UIKit
 import CryptoKit
+import AVFoundation
 
 struct Entry: Encodable {
   let id: String
@@ -112,11 +113,31 @@ actor Library {
     }
     return sent
   }
+  func movie(_ asset: PHAsset, _ id: String, _ c: Connection) async throws {
+    let options = PHVideoRequestOptions()
+    options.isNetworkAccessAllowed = false
+    options.deliveryMode = .automatic
+    let encoder: AVAssetExportSession = try await withCheckedThrowingContinuation { continuation in
+      manager.requestExportSession(forVideo:asset,options:options,exportPreset:AVAssetExportPresetMediumQuality) { session,_ in
+        if let session { continuation.resume(returning:session) }
+        else { continuation.resume(throwing:LinkError.missing) }
+      }
+    }
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
+    defer { try? FileManager.default.removeItem(at:file) }
+    encoder.outputURL = file
+    encoder.outputFileType = .mp4
+    encoder.shouldOptimizeForNetworkUse = true
+    await encoder.export()
+    guard encoder.status == .completed else { throw LinkError.missing }
+    try await c.upload(file,name:id+".mp4",id:id,action:"movie")
+  }
   func perform(_ job: Job, _ c: Connection) async {
     guard let id = job.id else { return }
     do {
       guard let a = assets[id] else { throw LinkError.missing }
       if job.op == "original" { try await send(a,c) }
+      else if job.op == "movie" { try await movie(a,id,c) }
       else if job.op == "thumb" || job.op == "preview" {
         let data = try await image(a,small:job.op == "thumb")
         try await c.post(job.op,id,data)
