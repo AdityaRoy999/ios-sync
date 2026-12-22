@@ -77,7 +77,7 @@ actor Library {
     }
     if !page.isEmpty || index == 0 { try await c.post("list",String(index),JSONEncoder().encode(page)) }
     guard link === c else { throw LinkError.transfer }
-    try await c.post("ready")
+    try await c.post("ready","master")
     albums = Task.detached(priority:.utility) { [ids] in
       try? await Library.sendAlbums(c, ids)
     }
@@ -153,9 +153,11 @@ actor Library {
       }
     }
   }
-  func send(_ a: PHAsset, _ c: Connection) async throws {
+  func send(_ a: PHAsset, _ c: Connection, viewer: Bool = false) async throws {
     let resources = PHAssetResource.assetResources(for:a).filter {
-      [.photo,.video,.pairedVideo,.alternatePhoto,.audio].contains($0.type)
+      // The viewer needs the primary camera resource, not Live Photo sidecars.
+      if viewer { return $0.type == (a.mediaType == .video ? .video : .photo) }
+      return [.photo,.video,.pairedVideo,.alternatePhoto,.audio].contains($0.type)
     }
     guard !resources.isEmpty else { throw LinkError.missing }
     for r in resources {
@@ -169,7 +171,8 @@ actor Library {
           else { continuation.resume() }
         }
       }
-      try await c.upload(temp,name:r.originalFilename,id:key(a))
+      try await c.upload(temp,name:r.originalFilename,id:key(a),action:viewer ? "master" : "original")
+      if viewer { return }
     }
   }
   func selected(_ ids: [String]) async throws -> Int {
@@ -206,6 +209,7 @@ actor Library {
     do {
       guard let a = assets[id] else { throw LinkError.missing }
       if job.op == "original" { try await send(a,c) }
+      else if job.op == "master" { try await send(a,c,viewer:true) }
       else if job.op == "movie" { try await movie(a,id,c) }
       else if job.op == "thumb" || job.op == "preview" {
         let data = try await image(a,small:job.op == "thumb")
