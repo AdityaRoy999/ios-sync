@@ -1,0 +1,69 @@
+name: Build iPhone and publish SideStore source
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['phone/**', '.github/workflows/ios.yml', 'scripts/source.py']
+permissions:
+  contents: write
+concurrency:
+  group: ios-release
+  cancel-in-progress: true
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 55
+    env:
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: phone/package-lock.json
+      - name: Prepare Expo project
+        working-directory: phone
+        run: |
+          npm ci --no-fund --no-audit
+          npm run typecheck
+          node -e "let a=require('./app.json'); a.expo.version='1.0.'+process.env.GITHUB_RUN_NUMBER; a.expo.ios.buildNumber=process.env.GITHUB_RUN_NUMBER; require('fs').writeFileSync('app.json',JSON.stringify(a))"
+          npx expo prebuild --platform ios --no-install
+          cd ios
+          pod install
+      - name: Compile unsigned device build
+        working-directory: phone/ios
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          xcodebuild -workspace Luma.xcworkspace -scheme Luma -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/build" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            COMPILER_INDEX_STORE_ENABLE=NO build 2>&1 | tee "$RUNNER_TEMP/build.log" | xcbeautify
+      - name: Collect diagnostic log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcode-log
+          path: ${{ runner.temp }}/build.log
+          retention-days: 5
+      - name: Package and release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir Payload
+          ditto "$RUNNER_TEMP/build/Build/Products/Release-iphoneos/Luma.app" Payload/Luma.app
+          test -s Payload/Luma.app/main.jsbundle
+          ditto -c -k --keepParent Payload Luma.ipa
+          unzip -tq Luma.ipa
+          git restore phone
+          git pull --ff-only origin main
+          python3 scripts/source.py
+          tag="ios-1.0.$GITHUB_RUN_NUMBER"
+          gh release create "$tag" Luma.ipa --target "$GITHUB_SHA" --title "Luma for iPhone 1.0.$GITHUB_RUN_NUMBER" --notes "Unsigned iPhone build for SideStore. Pair only with your own PC." || gh release upload "$tag" Luma.ipa --clobber
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add source.json
+          git commit -m "Update SideStore feed for $tag"
+          git push origin HEAD:main

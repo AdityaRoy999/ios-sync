@@ -1,0 +1,12 @@
+node_modules/
+.expo/
+phone/ios/
+phone/android/
+target/
+*.ipa
+Payload/
+.DS_Store
+*.p12
+*.mobileprovision
+.env*
+

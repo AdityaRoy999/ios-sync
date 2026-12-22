@@ -1,0 +1,31 @@
+{
+  "expo": {
+    "name": "Luma",
+    "slug": "luma-companion",
+    "version": "1.0.0",
+    "platforms": [
+      "ios"
+    ],
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "icon": "./icon.png",
+    "ios": {
+      "bundleIdentifier": "com.lumapair.companion",
+      "infoPlist": {
+        "NSPhotoLibraryUsageDescription": "Share your library with the PC you pair and export original files.",
+        "NSPhotoLibraryAddUsageDescription": "Save photos and videos you accept from Windows.",
+        "NSLocalNetworkUsageDescription": "Connect to your Windows computer over local Wi-Fi."
+      }
+    },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Scan the pairing code on your PC.",
+          "recordAudioAndroid": false,
+          "microphonePermission": false
+        }
+      ]
+    ]
+  }
+}
