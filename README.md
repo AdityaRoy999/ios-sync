@@ -1,0 +1,34 @@
+# Luma
+
+Browse the photos and videos on an iPhone from a Windows PC over a private Wi-Fi network. Luma uses a Rust Windows app and an Expo companion with a Swift PhotoKit module. Both apps must be open. No Apple ID, cloud relay or iCloud Photos sync is required by Luma.
+
+## Install
+
+1. Download the **Luma-Windows-x64** artifact from a successful [Windows build](https://github.com/AdityaRoy999/ios-sync/actions/workflows/windows.yml) and unzip it. Launch `luma.exe` on Windows x64 with Microsoft Edge WebView2. Windows may show a warning for this unsigned application. Allow network access on private networks only.
+2. In SideStore, open **Sources**, tap **+** and paste the URL below. Add the source and install **Luma**. The source becomes available after the first successful iPhone release. You can also sideload the unsigned [IPA from Releases](https://github.com/AdityaRoy999/ios-sync/releases) with SideStore.
+3. Join the same private Wi-Fi network. In Windows click **Pair iPhone**. In Luma on iPhone tap **Scan Windows code**. Allow Camera, Local Network and Full Access to Photos. The PC can request any accessible original while paired. Keep the QR code private and only scan codes from your own computer.
+
+```text
+https://raw.githubusercontent.com/AdityaRoy999/ios-sync/main/source.json
+```
+
+## Browse and transfer
+
+- **Browse** — the iPhone sends an index in capture order. Windows requests thumbnails for visible rows. Click a tile to preview. Arrow keys change items. A video preview is prepared on the phone and downloaded before playback. Long clips can take time. Use Refresh after changing the library.
+- **Save originals** — use the circular checkmarks, Ctrl-click, Shift-click or Select all. Click Save originals or drag to Saved. The destination is `%USERPROFILE%\Pictures\Luma`. Duplicate names receive numbered suffixes. A Live Photo can produce a still and a separate video. The original camera resource may look different from the current Photos edit.
+- **From iPhone** — tap Select & send in the paired companion. This uses the native Photos picker and reads selected resources from PhotoKit.
+- **From Windows** — drop media files from Explorer into Luma. Approve on iPhone to add them to Photos. Use standard Photos-compatible formats such as JPEG, HEIC, PNG, MOV or MP4. Dropping a still and a video separately does not reconstruct a Live Photo.
+- **Export** — in Saved, drag files to Explorer or select Export to choose a folder. Windows copies the received files without re-encoding. FFmpeg at `C:\ffmpeg\ffmpeg.exe` enables additional Saved thumbnails and previews including supported HEIC and video formats. Windows codecs determine local playback. Use Open in Windows for other viewers.
+
+## Limits and privacy
+
+The gallery covers PhotoKit-accessible photos and videos, including bursts. Hidden, restricted, recently deleted and cloud-only originals may be inaccessible. There is no album, edit-history or deletion sync. Transfers need enough temporary storage on both devices. Reconnect if iOS suspends the app. The QR code expires after about three minutes before pairing. A paired session expires after about 15 minutes without requests. A VPN or guest network can block local access.
+
+The QR code contains a random session path and a SHA-256 fingerprint for a temporary TLS certificate. The iPhone checks the certificate before it sends library data. Windows stores previews under LocalAppData during the session and removes its session directory on normal exit. Saved files persist. Unexpected termination can leave cached files. No telemetry or project backend is needed for media transfer.
+
+## Build
+
+- On Windows with Rust stable MSVC and the Windows SDK, run `cargo test --release --locked` and `cargo build --release --locked` inside `windows`.
+- In `phone`, use Node 24 and `npm ci`, then `npm run typecheck`. A custom iOS build is required because Expo Go does not contain LumaBridge. On a Mac run `npx expo run:ios --device` with a suitable signing team.
+- The macOS workflow builds an unsigned arm64 Release app, packages the IPA, then publishes a GitHub release and updates `source.json` on main. Version, bundle identifier, privacy permissions and minimum OS come from the built app. The last 20 versions are retained in the feed. Only phone, workflow and generator changes trigger a new iOS version. A manual Actions run also produces a version.
+

@@ -1,0 +1,289 @@
+#![windows_subsystem = "windows"]
+mod library;
+mod link;
+use serde_json::{Value, json};
+use std::{
+    fs,
+    path::PathBuf,
+    process::Command,
+    sync::{Arc, Mutex},
+    thread,
+};
+use tao::{
+    dpi::LogicalSize,
+    event::{Event, WindowEvent},
+    event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy},
+    window::WindowBuilder,
+};
+use wry::{DragDropEvent, WebViewBuilder};
+enum Action {
+    Show(Value),
+    Command(Value),
+    Drop(Vec<PathBuf>),
+}
+type Proxy = EventLoopProxy<Action>;
+fn send(p: &Proxy, v: Value) {
+    let _ = p.send_event(Action::Show(v));
+}
+fn drag(files: Vec<PathBuf>) -> windows::core::Result<()> {
+    use windows::{
+        Win32::{
+            System::{Com::IDataObject, Ole::DROPEFFECT_COPY},
+            UI::Shell::*,
+        },
+        core::HSTRING,
+    };
+    unsafe {
+        let ids: Vec<_> = files
+            .iter()
+            .map(|p| ILCreateFromPathW(&HSTRING::from(p.as_os_str())) as *const _)
+            .filter(|p: &*const Common::ITEMIDLIST| !p.is_null())
+            .collect();
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let items = SHCreateShellItemArrayFromIDLists(&ids);
+        for p in ids {
+            ILFree(Some(p))
+        }
+        let obj: IDataObject = items?.BindToHandler(None, &BHID_DataObject)?;
+        SHDoDragDrop(None, &obj, None, DROPEFFECT_COPY)?;
+    }
+    Ok(())
+}
+fn main() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let base = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap()).join("Luma");
+    let folder = PathBuf::from(std::env::var_os("USERPROFILE").unwrap())
+        .join("Pictures")
+        .join("Luma");
+    let cache = base.join(link::random());
+    fs::create_dir_all(&cache).unwrap();
+    fs::create_dir_all(&folder).unwrap();
+    let events = EventLoopBuilder::<Action>::with_user_event().build();
+    let window = WindowBuilder::new()
+        .with_title("Luma   •   iPhone Photos")
+        .with_inner_size(LogicalSize::new(1180., 780.))
+        .with_min_inner_size(LogicalSize::new(900., 630.))
+        .build(&events)
+        .unwrap();
+    let index = library::Index::default();
+    let (tx, rx) =
+        std::sync::mpsc::channel::<(wry::http::Request<Vec<u8>>, wry::RequestAsyncResponder)>();
+    let rx = Arc::new(Mutex::new(rx));
+    for _ in 0..4 {
+        let (rx, idx, cache) = (rx.clone(), index.clone(), cache.clone());
+        thread::spawn(move || {
+            loop {
+                let Ok((req, r)) = rx.lock().unwrap().recv() else {
+                    break;
+                };
+                let path = req.uri().path();
+                let result = if path == "/logo" {
+                    Ok(wry::http::Response::builder()
+                        .header("Content-Type", "image/png")
+                        .body(include_bytes!("logo.png").to_vec())
+                        .unwrap())
+                } else if let Some(id) = path
+                    .strip_prefix("/phone/")
+                    .filter(|x| x.bytes().all(|b| b.is_ascii_alphanumeric()))
+                {
+                    fs::read(cache.join(format!("{id}.jpg"))).map(|b| {
+                        wry::http::Response::builder()
+                            .header("Content-Type", "image/jpeg")
+                            .body(b)
+                            .unwrap()
+                    })
+                } else {
+                    library::media(&req, &idx, &cache)
+                };
+                r.respond(result.unwrap_or_else(|_| {
+                    wry::http::Response::builder()
+                        .status(404)
+                        .body(Vec::<u8>::new())
+                        .unwrap()
+                }));
+            }
+        });
+    }
+    let proxy = events.create_proxy();
+    let ipc = proxy.clone();
+    let dropper = proxy.clone();
+    let mut context = wry::WebContext::new(Some(base.join("WebView")));
+    let web = WebViewBuilder::new_with_web_context(&mut context)
+        .with_asynchronous_custom_protocol("luma".into(), move |_, req, r| {
+            let _ = tx.send((req, r));
+        })
+        .with_ipc_handler(move |m| {
+            if let Ok(v) = serde_json::from_str(m.body()) {
+                let _ = ipc.send_event(Action::Command(v));
+            }
+        })
+        .with_navigation_handler(|s| s == "about:blank" || s.starts_with("data:text/html"))
+        .with_drag_drop_handler(move |e| {
+            match e {
+                DragDropEvent::Drop { paths, .. } => {
+                    send(&dropper, json!({"drag":false}));
+                    let _ = dropper.send_event(Action::Drop(paths));
+                }
+                DragDropEvent::Enter { .. } => send(&dropper, json!({"drag":true})),
+                DragDropEvent::Leave => send(&dropper, json!({"drag":false})),
+                _ => {}
+            }
+            true
+        })
+        .with_html(
+            include_str!("index.html")
+                .replace("__CSS__", include_str!("style.css"))
+                .replace("__JS__", include_str!("gallery.js")),
+        )
+        .build(&window)
+        .unwrap();
+    let mut session: Option<Arc<link::Link>> = None;
+    let mut paired = false;
+    let handle = move |event: Event<'_, Action>,
+                       _: &tao::event_loop::EventLoopWindowTarget<Action>,
+                       flow: &mut ControlFlow| {
+        *flow = ControlFlow::Wait;
+        let notice = |s: &str| send(&proxy, json!({"notice":s}));
+        match event {
+            Event::WindowEvent {
+                event: WindowEvent::CloseRequested,
+                ..
+            } => {
+                if let Some(s) = session.take() {
+                    s.stop.shutdown()
+                }
+                let _ = fs::remove_dir_all(&cache);
+                *flow = ControlFlow::Exit;
+            }
+            Event::UserEvent(Action::Show(v)) => {
+                if v.get("page").is_some() {
+                    paired = true
+                }
+                if v.get("offline").is_some() {
+                    paired = false;
+                }
+                let _ = web.evaluate_script(&format!("receive({v})"));
+            }
+            Event::UserEvent(Action::Drop(files)) => {
+                if let Some(s) = session.as_ref().filter(|_| paired) {
+                    let mut batch = vec![];
+                    for path in files {
+                        if path.is_file() && library::kind(&path).is_some() {
+                            let id = link::random();
+                            batch.push(
+                                json!({"id":id,"name":path.file_name().unwrap().to_string_lossy()}),
+                            );
+                            s.outgoing.lock().unwrap().insert(id, path);
+                        }
+                    }
+                    if batch.is_empty() {
+                        notice("Drop image or video files here.")
+                    } else {
+                        s.queue(json!({"op":"offer","files":batch}));
+                        notice("Approve the transfer on your iPhone.")
+                    }
+                } else {
+                    notice("Connect your iPhone first.")
+                }
+            }
+            Event::UserEvent(Action::Command(v)) => {
+                let ids: Vec<_> = v["ids"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|i| i.as_str())
+                    .collect();
+                let paths = || {
+                    ids.iter()
+                        .filter_map(|i| index.read().unwrap().get(*i).cloned())
+                        .collect::<Vec<_>>()
+                };
+                match v["op"].as_str().unwrap_or_default() {
+                    "pair" => {
+                        if let Some(s) = session.take() {
+                            s.stop.shutdown()
+                        }
+                        paired = false;
+                        let s = Arc::new(link::Link {
+                            proxy: proxy.clone(),
+                            cache: cache.clone(),
+                            folder: folder.clone(),
+                            pending: Default::default(),
+                            outgoing: Default::default(),
+                            stop: Default::default(),
+                            last_seen: Default::default(),
+                        });
+                        session = Some(s.clone());
+                        thread::spawn(move || {
+                            let p = s.proxy.clone();
+                            if let Err(e) = s.run() {
+                                send(&p, json!({"error":e.to_string()}))
+                            }
+                        });
+                    }
+                    "stop" => {
+                        if let Some(s) = session.take() {
+                            s.stop.shutdown()
+                        }
+                        paired = false;
+                        send(&proxy, json!({"offline":true}));
+                    }
+                    "scan" => {
+                        let (p, i, d) = (proxy.clone(), index.clone(), folder.clone());
+                        thread::spawn(move || {
+                            let (a, n) = library::scan(&d, &i);
+                            send(&p, json!({"local":a,"skipped":n,"folder":d}))
+                        });
+                    }
+                    "folder" => {
+                        let _ = Command::new("explorer.exe").arg(&folder).spawn();
+                    }
+                    "open" => {
+                        if let Some(path) = paths().first() {
+                            let _ = Command::new("explorer.exe").arg(path).spawn();
+                        }
+                    }
+                    "drag" => {
+                        if drag(paths()).is_err() {
+                            notice("Drag unavailable. Use Export instead.")
+                        }
+                    }
+                    "copy" => {
+                        let (files, p) = (paths(), proxy.clone());
+                        thread::spawn(move || {
+                            if let Some(dest) = rfd::FileDialog::new()
+                                .set_title("Export full-quality files")
+                                .pick_folder()
+                            {
+                                let done = files
+                                    .iter()
+                                    .filter(|f| library::copy(f, &dest).is_ok())
+                                    .count();
+                                send(
+                                    &p,
+                                    json!({"notice":format!("Exported {done} of {} files",files.len())}),
+                                );
+                            }
+                        });
+                    }
+                    "thumb" | "preview" | "movie" | "original" | "refresh" => {
+                        if let Some(s) = session.as_ref().filter(|_| paired) {
+                            if v["op"] == "refresh" {
+                                s.pending.lock().unwrap().retain(|a| a["op"] != "thumb");
+                                s.queue(json!({"op":"refresh"}));
+                            }
+                            for id in ids.into_iter().rev() {
+                                s.queue(json!({"op":v["op"],"id":id}));
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    };
+    events.run(handle);
+}
