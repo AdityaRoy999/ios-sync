@@ -8,7 +8,7 @@
   --bg: #0f0f12;
   --blue: #2487ff;
   --muted: #aaaab2;
-  --panel: 60px;
+  --panel: clamp(198px, 19vw, 244px);
   --pad: 14px;
   --offset: calc(var(--panel) + 14px);
   --timing: cubic-bezier(0.2, 0.7, 0.22, 1);
@@ -1114,60 +1114,6 @@ body[data-sidebar="closed"] #sidebar {
   }
 }
 
-/* Keep the rail and all hit targets centered at either window density. */
-#sidebar .brand {
-  margin: 2px auto 0;
-  justify-content: center;
-  font-size: 0;
-  gap: 0;
-}
-#sidebar nav {
-  margin-top: 22px;
-}
-#sidebar nav h2,
-#sidebar nav b,
-#device > div {
-  display: none;
-}
-#sidebar nav button {
-  padding: 0;
-  font-size: 0;
-  justify-content: center;
-  gap: 0;
-  margin-bottom: 5px;
-}
-#sidebar nav button .icon {
-  width: 21px;
-  height: 21px;
-}
-#sidebar #device {
-  flex-direction: column;
-  padding: 0;
-  gap: 10px;
-  position: relative;
-}
-#device::after {
-  content: "";
-  position: absolute;
-  top: 18px;
-  right: 7px;
-  width: 7px;
-  height: 7px;
-  background: #a6a6ae;
-  box-shadow: 0 0 0 2px #242426;
-  border-radius: 50%;
-}
-#device.connected::after {
-  background: #62de9b;
-}
-#sidebar #linkBtn {
-  width: 38px;
-  margin: 0;
-}
-#sidebar #linkBtn .icon {
-  width: 23px;
-  height: 23px;
-}
 #albumPanel {
   border-radius: 19px;
   padding: 7px;
@@ -1309,6 +1255,8 @@ body[data-sidebar="closed"] #sidebar {
   font-size: 14px;
 }
 #days {
+  position: relative;
+  isolation: isolate;
   display: grid;
   grid-template-columns: repeat(7, 1fr);
   text-align: center;
@@ -1332,9 +1280,35 @@ body[data-sidebar="closed"] #sidebar {
   background: var(--blue);
   color: white;
 }
-#days .between {
-  background: #3287ff36;
-  border-radius: 6px;
+#days .weekBand {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: #368eff42;
+  border-radius: 16px;
+}
+#days:not(.months) button {
+  border-radius: 16px;
+}
+#days:not(.months) button.edge {
+  background: var(--blue);
+  color: white;
+}
+@media (max-width: 1030px) {
+  body:not([data-sidebar="closed"]) .bar {
+    gap: 5px;
+  }
+  body:not([data-sidebar="closed"]) .timeline {
+    min-width: 0;
+  }
+  body:not([data-sidebar="closed"]) #clearCache {
+    padding-inline: 7px;
+    font-size: 11px;
+  }
+  body:not([data-sidebar="closed"]) #scale {
+    width: 65px;
+  }
 }
 #days.months {
   grid-template-columns: repeat(3, 1fr);

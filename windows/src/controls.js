@@ -28,7 +28,7 @@ function applyRange(a, b) {
   $("scroll").scrollTop = 0;
   render();
 }
-function drawCalendar() {
+function drawCalendar(clicked = null) {
   const year = pageMonth.getFullYear(),
     month = pageMonth.getMonth();
   const days = $("days");
@@ -86,9 +86,10 @@ function drawCalendar() {
     b.textContent = i;
     b.setAttribute("aria-label", shortDay(day));
     if (day.toDateString() === today) b.setAttribute("aria-current", "date");
-    if (+day === +fromDay || +day === +toDay) b.classList.add("edge");
-    else if (fromDay && toDay && day > fromDay && day < toDay)
-      b.classList.add("between");
+    const edge = (fromDay && +day === +fromDay) || (toDay && +day === +toDay);
+    const selected = edge || (fromDay && toDay && day > fromDay && day < toDay);
+    b.setAttribute("aria-pressed", String(!!selected));
+    if (edge) b.classList.add("edge");
     b.onclick = () => {
       if (!fromDay || toDay) {
         fromDay = day;
@@ -97,10 +98,66 @@ function drawCalendar() {
         toDay = fromDay;
         fromDay = day;
       } else toDay = day;
-      drawCalendar();
+      drawCalendar(day);
       days.querySelectorAll("button")[i - 1]?.focus({ preventScroll: true });
     };
     days.append(b);
+  }
+  drawSelection(days, clicked);
+}
+
+// One continuous band per week. The number of cells controls each week's
+// share of the sweep, including partial weeks at the month boundaries.
+function drawSelection(days, clicked) {
+  const cells = [...days.querySelectorAll('button[aria-pressed="true"]')];
+  if (!cells.length) return;
+  const backwards = clicked && toDay && +clicked === +fromDay;
+  const animate = clicked && !reduced.matches;
+  const duration = Math.min(320, 130 + cells.length * 10);
+  if (cells.length > 1 || (toDay && +fromDay !== +toDay)) {
+    const weeks = new Map();
+    for (const cell of cells) {
+      const index = pageMonth.getDay() + Number(cell.textContent) - 1;
+      const row = 2 + Math.floor(index / 7);
+      if (!weeks.has(row)) weeks.set(row, { col: 1 + (index % 7), length: 0 });
+      weeks.get(row).length++;
+    }
+    let elapsed = 0;
+    const rows = [...weeks];
+    if (backwards) rows.reverse();
+    for (const [row, { col, length }] of rows) {
+      const band = document.createElement("div");
+      band.className = "weekBand";
+      band.setAttribute("aria-hidden", "true");
+      band.style.gridRow = row + " / span 1";
+      band.style.gridColumn = col + " / span " + length;
+      days.append(band);
+      if (!animate) continue;
+      const ms = (duration * length) / cells.length;
+      band.style.transformOrigin = backwards ? "right" : "left";
+      band.animate([{ transform: "scaleX(0)" }, { transform: "scaleX(1)" }], {
+        delay: elapsed,
+        duration: ms,
+        fill: "backwards",
+        easing: "cubic-bezier(.28,.15,.52,1)",
+      });
+      elapsed += ms;
+    }
+  }
+  if (animate) {
+    const end = backwards ? cells[0] : cells.at(-1);
+    end.animate(
+      [
+        { transform: "scale(.84)", opacity: 0.52 },
+        { transform: "scale(1)", opacity: 1 },
+      ],
+      {
+        duration: 175,
+        delay: cells.length > 1 ? duration * 0.68 : 0,
+        easing: gridCurve,
+        fill: "backwards",
+      },
+    );
   }
 }
 function wireCalendar() {
