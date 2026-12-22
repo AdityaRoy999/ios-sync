@@ -603,6 +603,15 @@ function setPicture(id) {
     label.textContent = "No preview";
     img.replaceWith(label);
   };
+  img.onload = () => {
+    if (!el.dataset.reveal || !img.isConnected) return;
+    delete el.dataset.reveal;
+    if (!reduced.matches && !el.getAnimations().length)
+      img.animate([{ opacity: 0 }, { opacity: 1 }], {
+        duration: 165,
+        easing: "cubic-bezier(.2,.7,.3,1)",
+      });
+  };
   img.src = mediaUrl("thumb", id);
   box.replaceWith(img);
 }
@@ -618,6 +627,42 @@ const gridCurve = (() => {
   }
   return "linear(" + samples.join(",") + ",1)";
 })();
+// Filter changes only. Scrolling and sync updates never restart this motion.
+function revealResults() {
+  $("scroll").scrollTop = 0;
+  render();
+  if (reduced.matches || $("library").hidden) return;
+  if (!items.length) {
+    sheetMotion(
+      $("empty"),
+      (p) => "translateY(" + (1 - p) * 5 + "px)",
+      185,
+      0.15,
+    );
+    return;
+  }
+  const rows = Math.ceil($("scroll").clientHeight / layout.step);
+  for (const tile of $("grid").children) {
+    const row = Math.floor(Number(tile.dataset.i) / layout.cols);
+    if (row >= rows) continue;
+    tile.getAnimations().forEach((a) => a.cancel());
+    tile.animate(
+      [
+        { opacity: 0, transform: "translateY(7px)" },
+        { opacity: 1, transform: "translateY(0)" },
+      ],
+      {
+        id: "filter-in",
+        duration: 245,
+        delay: Math.min(54, row * 13),
+        easing: gridCurve,
+        fill: "backwards",
+      },
+    );
+    // A photo may arrive after the row animation, particularly on first sync.
+    tile.dataset.reveal = "pending";
+  }
+}
 function captureTiles() {
   if (reduced.matches) return null;
   return new Map(
@@ -993,8 +1038,7 @@ $("scale").oninput = resizeGrid;
 $("search").oninput = () => {
   selected.clear();
   anchor = null;
-  $("scroll").scrollTop = 0;
-  render();
+  revealResults();
 };
 $("scroll").onscroll = () => {
   if (!scrollFrame)
@@ -1046,8 +1090,7 @@ $("order").onclick = () => {
     ? "Oldest first"
     : "Newest first";
   anchor = null;
-  $("scroll").scrollTop = 0;
-  render();
+  revealResults();
 };
 for (const [id, amount] of [
   ["smaller", -24],
@@ -1080,8 +1123,7 @@ function chooseAlbum(key) {
   setAlbum(key);
   selected.clear();
   anchor = null;
-  $("scroll").scrollTop = 0;
-  render();
+  revealResults();
 }
 $("clearCache").onclick = () => present($("forget"));
 document.querySelector(".closeCache").onclick = () => $("forget").close();

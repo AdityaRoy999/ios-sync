@@ -25,8 +25,7 @@ function applyRange(a, b) {
   $("dates").hidePopover();
   selected.clear();
   anchor = null;
-  $("scroll").scrollTop = 0;
-  render();
+  revealResults();
 }
 function drawCalendar(clicked = null) {
   const year = pageMonth.getFullYear(),
