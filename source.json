@@ -14,6 +14,14 @@
       "localizedDescription": "Pair your iPhone with Luma for Windows to browse your library and transfer original photos and videos over local Wi-Fi.",
       "versions": [
         {
+          "version": "1.0.5",
+          "buildVersion": "5",
+          "date": "2026-12-22T20:04:12Z",
+          "size": 8944700,
+          "minOSVersion": "16.4",
+          "downloadURL": "https://github.com/AdityaRoy999/ios-sync/releases/download/ios-1.0.5/Luma.ipa"
+        },
+        {
           "version": "1.0.4",
           "buildVersion": "4",
           "date": "2026-12-22T19:42:06Z",
@@ -47,10 +55,10 @@
           "NSPhotoLibraryUsageDescription": "Share your library with the PC you pair and export original files."
         }
       },
-      "version": "1.0.4",
-      "versionDate": "2026-12-22T19:42:06Z",
-      "downloadURL": "https://github.com/AdityaRoy999/ios-sync/releases/download/ios-1.0.4/Luma.ipa",
-      "size": 8943854
+      "version": "1.0.5",
+      "versionDate": "2026-12-22T20:04:12Z",
+      "downloadURL": "https://github.com/AdityaRoy999/ios-sync/releases/download/ios-1.0.5/Luma.ipa",
+      "size": 8944700
     }
   ],
   "news": []
