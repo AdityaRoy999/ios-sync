@@ -55,7 +55,7 @@ final class Connection: @unchecked Sendable {
     let config = URLSessionConfiguration.ephemeral
     config.allowsCellularAccess = false
     config.timeoutIntervalForRequest = 35
-    config.httpMaximumConnectionsPerHost = 5
+    config.httpMaximumConnectionsPerHost = 8
     session = URLSession(configuration: config, delegate: Pin(url.lastPathComponent), delegateQueue: nil)
   }
   func endpoint(_ action: String, _ id: String) -> URL {

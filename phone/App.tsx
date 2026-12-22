@@ -184,7 +184,7 @@ function Screen() {
         </Text>
         <Text style={s.body}>
           {online
-            ? "Keep Luma open while you browse on your PC."
+            ? "Windows keeps synced thumbnails. Keep Luma open for originals and long transfers."
             : mode === "scan"
               ? "Point your camera at the QR code in Luma."
               : mode === "busy"

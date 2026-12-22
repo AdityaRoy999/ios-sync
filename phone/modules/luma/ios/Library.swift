@@ -16,6 +16,8 @@ struct Entry: Encodable {
 }
 
 actor Library {
+  private var thumbnails: Task<Void, Never>?
+  private var albums: Task<Void, Never>?
   private var assets = [String:PHAsset]()
   private var link: Connection?
   private let manager = PHCachingImageManager()
@@ -26,11 +28,17 @@ actor Library {
     guard await PHPhotoLibrary.requestAuthorization(for: .readWrite) == .authorized else { throw LinkError.access }
     link?.session.invalidateAndCancel()
     link = c
+    await TransferTime.shared.start()
+    thumbnails?.cancel()
+    thumbnails = Task { await self.loadTiles(c) }
     return try await catalog(c)
   }
   func disconnect() async {
     guard let c = link else { return }
     link = nil
+    thumbnails?.cancel()
+    albums?.cancel()
+    await TransferTime.shared.stop()
     assets.removeAll()
     offers.removeAll()
     _ = try? await c.post("bye")
@@ -46,39 +54,100 @@ actor Library {
     options.predicate = NSPredicate(format:"mediaType == %d OR mediaType == %d",PHAssetMediaType.image.rawValue,PHAssetMediaType.video.rawValue)
     options.includeAllBurstAssets = true
     let results = PHAsset.fetchAssets(with: options)
-    var next = [String:PHAsset]()
+    albums?.cancel()
+    assets.removeAll(keepingCapacity:true)
+    var ids = [String:String]()
     var page = [Entry]()
     var index = 0
     for i in 0..<results.count {
       let a = results.object(at:i)
       let id = key(a)
-      next[id] = a
+      assets[id] = a
+      ids[a.localIdentifier] = id
       let name = PHAssetResource.assetResources(for:a).first(where:{$0.type == .photo || $0.type == .video})?.originalFilename ?? "Item \(i+1)"
       page.append(Entry(id:id,name:name,time:Int(a.creationDate?.timeIntervalSince1970 ?? 0),
         video:a.mediaType == .video,live:a.mediaSubtypes.contains(.photoLive),duration:Int(a.duration),
         width:a.pixelWidth,height:a.pixelHeight))
-      if page.count == 400 {
+      if page.count == (index == 0 ? 60 : 400) {
         try await c.post("list",String(index),JSONEncoder().encode(page))
+        guard link === c else { throw LinkError.transfer }
         page.removeAll(keepingCapacity:true)
         index += 1
       }
     }
     if !page.isEmpty || index == 0 { try await c.post("list",String(index),JSONEncoder().encode(page)) }
     guard link === c else { throw LinkError.transfer }
-    assets = next
     try await c.post("ready")
-    return next.count
+    albums = Task.detached(priority:.utility) { [ids] in
+      try? await Library.sendAlbums(c, ids)
+    }
+    return ids.count
+  }
+
+  // Only transmit members already present in the authorized catalog.
+  private struct Album: Encodable {
+    let key: String
+    let name: String
+    let ids: [String]
+  }
+  private static func sendAlbums(_ c: Connection, _ ids: [String:String]) async throws {
+    let options = PHFetchOptions()
+    options.includeAllBurstAssets = true
+    for type in [PHAssetCollectionType.album, .smartAlbum] {
+      let collections = PHAssetCollection.fetchAssetCollections(with:type, subtype:.any, options:nil)
+      for i in 0..<collections.count {
+        try Task.checkCancellation()
+        let album = collections.object(at:i)
+        guard let name = album.localizedTitle, album.assetCollectionSubtype != .smartAlbumAllHidden else { continue }
+        let key = String(type.rawValue) + "-" + String(i)
+        let members = PHAsset.fetchAssets(in:album, options:options)
+        var batch = [String]()
+        for j in 0..<members.count {
+          if let id = ids[members.object(at:j).localIdentifier] { batch.append(id) }
+          if batch.count == 2000 {
+            try Task.checkCancellation()
+            try await c.post("album","0",JSONEncoder().encode(Album(key:key,name:name,ids:batch)))
+            batch.removeAll(keepingCapacity:true)
+            await Task.yield()
+          }
+        }
+        if !batch.isEmpty || members.count == 0 {
+          try Task.checkCancellation()
+          try await c.post("album","0",JSONEncoder().encode(Album(key:key,name:name,ids:batch)))
+        }
+      }
+    }
+    try await c.post("albumsDone")
+  }
+
+  // Keep the interactive poll free for individual previews and originals.
+  private func loadTiles(_ c: Connection) async {
+    while link === c && !Task.isCancelled {
+      do {
+        let data = try await c.post("tiles")
+        let jobs = try JSONDecoder().decode([Job].self,from:data)
+        await withTaskGroup(of:Void.self) { group in
+          for job in jobs where job.op == "thumb" {
+            group.addTask { await self.perform(job,c) }
+          }
+        }
+      } catch {
+        // Earlier desktop versions supply thumbnails on the regular poll.
+        if case LinkError.invalid = error { return }
+        try? await Task.sleep(nanoseconds:500_000_000)
+      }
+    }
   }
   func image(_ a: PHAsset, small: Bool) async throws -> Data {
     let options = PHImageRequestOptions()
     options.deliveryMode = .highQualityFormat
     options.resizeMode = .fast
     options.isNetworkAccessAllowed = false
-    let side: CGFloat = small ? 440 : 2400
+    let side: CGFloat = small ? 336 : 2048
     return try await withCheckedThrowingContinuation { continuation in
-      manager.requestImage(for:a,targetSize:CGSize(width:side,height:side),contentMode:small ? .aspectFill : .aspectFit,options:options) { image,info in
+      manager.requestImage(for:a,targetSize:CGSize(width:side,height:side),contentMode:.aspectFit,options:options) { image,info in
         if info?[PHImageResultIsDegradedKey] as? Bool == true { return }
-        if let bytes = image?.jpegData(compressionQuality:small ? 0.78 : 0.92) {
+        if let bytes = image?.jpegData(compressionQuality:small ? 0.72 : 0.9) {
           continuation.resume(returning:bytes)
         } else { continuation.resume(throwing:LinkError.missing) }
       }
@@ -142,11 +211,11 @@ actor Library {
         let data = try await image(a,small:job.op == "thumb")
         try await c.post(job.op,id,data)
       }
-    } catch { _ = try? await c.post("failed",id) }
+    } catch { _ = try? await c.post("failed",id,Data(job.op.utf8)) }
   }
   func poll() async throws -> String {
     guard let c = link else { throw LinkError.transfer }
-    let data = try await c.post("poll")
+    let data = try await c.post("poll","1")
     let jobs = try JSONDecoder().decode([Job].self,from:data)
     if let first = jobs.first {
       if first.op == "offer" {
@@ -187,5 +256,35 @@ actor Library {
       } catch { _ = try? await c.post("failed",item.id) }
     }
     return count
+  }
+}
+
+// An active link gets only the finite grace period granted by UIKit.
+@MainActor
+private final class TransferTime: NSObject {
+  static let shared = TransferTime()
+  private var token = UIBackgroundTaskIdentifier.invalid
+
+  func start() {
+    stop()
+    let center = NotificationCenter.default
+    center.addObserver(self, selector:#selector(extend), name:UIApplication.didEnterBackgroundNotification, object:nil)
+    center.addObserver(self, selector:#selector(finish), name:UIApplication.willEnterForegroundNotification, object:nil)
+    if UIApplication.shared.applicationState == .background { extend() }
+  }
+  func stop() {
+    NotificationCenter.default.removeObserver(self)
+    finish()
+  }
+  @objc private func extend() {
+    guard token == .invalid else { return }
+    token = UIApplication.shared.beginBackgroundTask(withName:"Luma sync") { [weak self] in
+      Task { @MainActor in self?.finish() }
+    }
+  }
+  @objc private func finish() {
+    guard token != .invalid else { return }
+    UIApplication.shared.endBackgroundTask(token)
+    token = .invalid
   }
 }
