@@ -14,6 +14,7 @@ let tab = 0,
   requested = new Set(),
   images = new Set(),
   errors = new Set(),
+  downloaded = new Map(),
   position = -1;
 let timer,
   rescan,
@@ -31,6 +32,8 @@ const date = (x) =>
     year: "numeric",
   });
 function notice(msg) {
+  const parent = $("viewer").open ? $("viewer") : document.body;
+  if ($("toast").parentNode !== parent) parent.append($("toast"));
   $("toast").textContent = msg;
   $("toast").hidden = false;
   clearTimeout(timer);
@@ -66,6 +69,8 @@ function receive(v) {
     requested.clear();
     images.clear();
     errors.clear();
+    downloaded.clear();
+    $("grid").replaceChildren();
     $("viewer").close();
     switchTab(tab);
     notice("iPhone disconnected");
@@ -74,6 +79,8 @@ function receive(v) {
     online = true;
     $("pairing").close();
     if (v.first) {
+      $("viewer").close();
+      anchor = null;
       remote = [];
       ready = false;
       selected.clear();
@@ -89,12 +96,24 @@ function receive(v) {
     render();
   }
   if (v.local) {
+    const active = saved() && $("viewer").open ? items[position]?.id : null;
     local = v.local;
     $("folder").title = v.folder;
-    if (saved()) render();
-    else counts();
+    if (saved()) {
+      const valid = new Set(local.map((x) => x.id));
+      selected = new Set([...selected].filter((id) => valid.has(id)));
+      anchor = null;
+      render();
+      if (active) {
+        position = items.findIndex((x) => x.id === active);
+        if (position < 0) $("viewer").close();
+      }
+    } else counts();
   }
   if (v.saved) {
+    const files = downloaded.get(v.saved) || [];
+    files.push(v.name);
+    downloaded.set(v.saved, files);
     notice("Saved " + v.name + " to Pictures / Luma");
     clearTimeout(rescan);
     rescan = setTimeout(() => send("scan"), 300);
@@ -278,6 +297,7 @@ function paint(reset = false) {
             : "Video");
       el.append(badge);
     }
+    if (!saved() && downloaded.has(id)) el.title += " · Saved on PC";
     el.onclick = (e) => {
       if (dragging) return;
       if (e.ctrlKey || e.shiftKey || selected.size) selectAt(i, e.shiftKey);
@@ -296,7 +316,15 @@ function paint(reset = false) {
         el.onpointermove = null;
         dragging = true;
         const ids = selected.has(id) ? [...selected] : [id];
+        const available = new Map(local.map((file) => [file.name, file.id]));
+        const readyFiles = ids.map((key) =>
+          downloaded.get(key)?.map((name) => available.get(name)),
+        );
         if (saved()) send("drag", ids);
+        else if (
+          readyFiles.every((files) => files?.length && files.every(Boolean))
+        )
+          send("drag", readyFiles.flat());
         else {
           tabs[3].classList.add("active");
           el.onpointerup = (u) => {
@@ -336,7 +364,7 @@ function show(i) {
         x.width +
         " × " +
         x.height +
-        (x.video ? "   ·   Save original for full playback" : ""));
+        (x.video ? "   ·   Video preview" : ""));
   $("prev").disabled = !i;
   $("next").disabled = i === items.length - 1;
   $("download").textContent = saved() ? "Export" : "Save original";
