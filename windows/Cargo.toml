@@ -1,6 +1,6 @@
 [package]
 name="luma"
-version="0.2.1"
+version="0.3.0"
 edition="2024"
 [dependencies]
 windows={version="0.62",features=["Win32_UI_Shell_Common","Win32_System_Ole","Win32_System_Com","Win32_Foundation"]}

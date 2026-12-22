@@ -91,6 +91,7 @@ document.addEventListener(
   true,
 );
 $("toggle").onclick = () => {
+  const before = captureTiles();
   const side = $("sidebar");
   const left = $("toggle").getBoundingClientRect().left,
     edge = side.getBoundingClientRect().left;
@@ -112,7 +113,7 @@ $("toggle").onclick = () => {
   for (const el of [$("toggle"), $("title").parentNode, $("welcome")])
     if (!el.hidden)
       sheetMotion(el, (p) => "translateX(" + (1 - p) * dx + "px)", 285);
-  paint(true);
+  paint(true, before);
   window.ipc.postMessage(JSON.stringify({ op: "sidebar", closed: collapsed }));
 };
 let tab = 0,
@@ -127,6 +128,86 @@ let tab = 0,
   errors = new Set(),
   downloaded = new Map(),
   position = -1;
+const albums = new Map();
+const pending = new Set();
+let idle = false,
+  cursor = 0,
+  synced = 0,
+  activeIds = new Set(),
+  backgroundTimer,
+  firstVisible = 0;
+const dateFormat = new Intl.DateTimeFormat(undefined, {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
+function addAlbum(album) {
+  let item = albums.get(album.key);
+  if (!item) {
+    item = { name: album.name, ids: new Set() };
+    albums.set(album.key, item);
+    $("albums").add(new Option(album.name, album.key));
+  }
+  for (const id of album.ids) item.ids.add(id);
+  $("albumPicker").hidden = saved();
+}
+function resetAlbums() {
+  albums.clear();
+  $("albums").length = 1;
+  $("albums").value = "";
+}
+function snapshot() {
+  const data = {
+    items: remote,
+    albums: Array.from(albums, ([key, a]) => ({
+      key,
+      name: a.name,
+      ids: [...a.ids],
+    })),
+  };
+  window.ipc.postMessage(JSON.stringify({ op: "snapshot", data }));
+}
+function prefetch() {
+  if (!online || !ready || backgroundTimer) return;
+  backgroundTimer = setTimeout(() => {
+    backgroundTimer = null;
+    if (!online || !ready) return;
+    const ids = [];
+    while (pending.size < 24 && cursor < remote.length) {
+      const id = remote[cursor++].id;
+      if (images.has("thumb" + id) || requested.has(id)) continue;
+      requested.add(id);
+      pending.add(id);
+      ids.push(id);
+    }
+    if (ids.length) send("warm", ids);
+    statusLine();
+  }, 40);
+}
+function statusLine() {
+  const x = items[firstVisible];
+  const summary = saved()
+    ? "Drag to Explorer"
+    : !online
+      ? "Offline"
+      : idle
+        ? "Sync paused"
+        : !ready
+          ? "Indexing"
+          : synced === remote.length
+            ? "Synced"
+            : synced.toLocaleString() +
+              " / " +
+              remote.length.toLocaleString() +
+              " previews";
+  $("hint").textContent = summary;
+  $("captureDate").textContent = x ? date(x) : "";
+  $("hint").title = saved()
+    ? "Drag files to Explorer"
+    : online
+      ? "Drop PC files here to send to iPhone"
+      : "Pair to sync more previews";
+}
 let timer,
   rescan,
   paintTimer,
@@ -136,12 +217,7 @@ const saved = () => tab === 3;
 const mediaUrl = (mode, id) =>
   src + (saved() ? mode + "/" : "phone/" + mode) + id;
 const plural = (n) => n.toLocaleString() + (n === 1 ? " item" : " items");
-const date = (x) =>
-  new Date(x.time * 1000).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
+const date = (x) => (x.time ? dateFormat.format(x.time * 1000) : "Undated");
 function notice(msg) {
   const parent = $("viewer").open ? $("viewer") : document.body;
   if ($("toast").parentNode !== parent) parent.append($("toast"));
@@ -175,37 +251,77 @@ function receive(v) {
   }
   if (v.notice) notice(v.notice);
   if (v.drag !== undefined) $("drop").hidden = !v.drag;
-  if (v.offline) {
-    online = ready = false;
+  if (v.idle !== undefined && online) {
+    idle = v.idle;
+    render();
+    if (idle) notice("Sync paused · Reopen Luma on iPhone to resume");
+  }
+  if (v.restored && !online && !remote.length && v.restored.items?.length) {
+    remote = v.restored.items;
+    images = new Set(v.cached);
+    for (const album of v.restored.albums) addAlbum(album);
+    render();
+  }
+  if (v.forgot) {
+    $("grid").replaceChildren();
     remote = [];
-    requested.clear();
     images.clear();
     errors.clear();
     downloaded.clear();
-    $("grid").replaceChildren();
-    $("viewer").close();
-    switchTab(tab);
-    notice("iPhone disconnected");
+    activeIds.clear();
+    resetAlbums();
+    switchTab(0);
+    notice("Offline library cleared");
+  }
+  if (v.offline) {
+    idle = online = ready = false;
+    requested.clear();
+    pending.clear();
+    render();
+    if (!$("pairing").open && remote.length)
+      notice("Offline · Synced previews are still available");
   }
   if (v.page) {
+    idle = false;
     online = true;
     $("pairing").close();
     if (v.first) {
       $("viewer").close();
+      $("scroll").scrollTop = 0;
       anchor = null;
       remote = [];
       ready = false;
+      resetAlbums();
+      activeIds.clear();
+      cursor = synced = 0;
+      pending.clear();
       selected.clear();
       errors.clear();
       requested.clear();
       if (saved()) tab = 0;
     }
-    remote.push(...v.page);
-    schedule();
+    for (const x of v.page) {
+      if (activeIds.has(x.id)) continue;
+      activeIds.add(x.id);
+      remote.push(x);
+      if (images.has("thumb" + x.id)) synced++;
+    }
+    if (v.first) render();
+    else schedule();
   }
   if (v.ready) {
+    clearTimeout(paintTimer);
+    paintTimer = null;
     ready = true;
+    remote.sort((a, b) => b.time - a.time);
     render();
+    snapshot();
+    prefetch();
+  }
+  if (v.album && online) addAlbum(v.album);
+  if (v.albumsDone) {
+    snapshot();
+    if ($("albums").value) render();
   }
   if (v.local) {
     const active = saved() && $("viewer").open ? items[position]?.id : null;
@@ -231,15 +347,41 @@ function receive(v) {
     rescan = setTimeout(() => send("scan"), 300);
   }
   if (v.image) {
+    if (v.mode === "thumb") {
+      pending.delete(v.image);
+      if (activeIds.has(v.image) && !images.has("thumb" + v.image)) synced++;
+      prefetch();
+    }
     images.add(v.mode + v.image);
-    if (v.mode === "thumb") setPicture(v.image);
-    else if ($("viewer").open && !saved() && items[position]?.id === v.image)
+    if (v.mode === "thumb") {
+      setPicture(v.image);
+      if (
+        $("viewer").open &&
+        items[position]?.id === v.image &&
+        !$("media").firstElementChild
+      ) {
+        const poster = new Image();
+        poster.src = mediaUrl("thumb", v.image);
+        poster.className = "poster";
+        $("media").replaceChildren(poster);
+      }
+    } else if ($("viewer").open && !saved() && items[position]?.id === v.image)
       show(position);
   }
   if (v.failed) {
-    errors.add(v.failed);
+    if (v.mode === "thumb" || (!v.mode && pending.has(v.failed))) {
+      pending.delete(v.failed);
+      errors.add(v.failed);
+      setPicture(v.failed);
+      prefetch();
+      return;
+    }
     setPicture(v.failed);
-    if ($("viewer").open && items[position]?.id === v.failed)
+    if (
+      $("viewer").open &&
+      items[position]?.id === v.failed &&
+      !$("media").firstElementChild
+    )
       $("media").textContent = "Unavailable on this iPhone.";
     notice(
       "Could not transfer an item. Check local availability and disk space.",
@@ -263,6 +405,7 @@ function counts() {
 function switchTab(i) {
   const change = tab !== i;
   tab = i;
+  $("albums").value = "";
   selected.clear();
   anchor = null;
   $("search").value = "";
@@ -284,19 +427,29 @@ function render() {
   $("device").classList.toggle("connected", online);
   if (highlighted !== tab) alignTab(highlighted !== -1);
   $("title").textContent = ["Library", "Photos", "Videos", "Saved"][tab];
-  $("state").textContent = online
-    ? ready
-      ? "Connected"
-      : "Indexing…"
-    : "Disconnected";
+  $("state").textContent = idle
+    ? "Sync paused"
+    : online
+      ? ready
+        ? "Connected"
+        : "Indexing…"
+      : "Disconnected";
   const action = online ? "Disconnect" : "Pair iPhone";
   $("linkBtn").title = action;
   $("linkBtn").setAttribute("aria-label", action);
   $("linkBtn").innerHTML = svg(online ? "power" : "add-circle");
-  $("welcome").hidden = online || saved();
+  $("welcome").hidden = online || saved() || !!remote.length;
   document.body.classList.toggle("scenic", !$("welcome").hidden);
   $("info").hidden = !$("welcome").hidden;
-  $("help").hidden = online;
+  $("help").hidden = online || !!remote.length;
+  $("refresh").title =
+    (!online || idle) && !saved() ? "Pair iPhone" : "Refresh";
+  $("refresh").setAttribute("aria-label", $("refresh").title);
+  $("refresh").innerHTML = svg(
+    (!online || idle) && !saved() ? "qr-code" : "refresh",
+  );
+  $("clearCache").hidden = online || saved();
+  $("albumPicker").hidden = !albums.size || saved();
   $("instruction").textContent =
     [
       "Browse photos and videos over Wi‑Fi. Save full-quality originals to this PC.",
@@ -304,39 +457,46 @@ function render() {
       "Watch your iPhone videos over Wi‑Fi and save the originals to this PC.",
     ][tab] || "";
   $("tools").hidden = $("library").hidden = !$("welcome").hidden;
-  $("hint").textContent = saved()
-    ? "Drag files to Explorer"
-    : "Drop PC files here to send to iPhone";
+
+  const album = saved() ? null : albums.get($("albums").value);
   const q = $("search").value.toLowerCase();
   items = (saved() ? local : remote).filter(
     (x) =>
       (tab === 0 || saved() || x.video === (tab === 2)) &&
+      (!album || album.ids.has(x.id)) &&
       x.name.toLowerCase().includes(q),
   );
   if (oldest) items.reverse();
   const empty = $("empty");
   empty.hidden = !!items.length;
-  $("bar").hidden = !items.length;
+  $("bar").hidden = !items.length && !album;
+  $("frost").hidden = !items.length;
   $("select").hidden = !items.length;
   $("tools").hidden = !$("welcome").hidden || (!items.length && !q && saved());
   if (!items.length) {
     empty.querySelector(".icon").outerHTML = svg(
       q ? "magnifier" : saved() ? "inbox-in" : "gallery",
     );
-    empty.querySelector("h2").textContent = q
-      ? "No results"
-      : saved()
-        ? "No saved items"
-        : ready
-          ? "No items yet"
-          : "Reading your library…";
-    empty.querySelector("p").textContent = q
-      ? "Try a different filename."
-      : saved()
-        ? "Photos and videos you save from your iPhone will appear here."
-        : ready
-          ? "Refresh after adding photos or videos on your iPhone."
-          : "Keep Luma open on your iPhone.";
+    empty.querySelector("h2").textContent =
+      album && !q
+        ? "No items in this album"
+        : q
+          ? "No results"
+          : saved()
+            ? "No saved items"
+            : ready
+              ? "No items yet"
+              : "Reading your library…";
+    empty.querySelector("p").textContent =
+      album && !q
+        ? "Choose another album or media type."
+        : q
+          ? "Try a different filename."
+          : saved()
+            ? "Photos and videos you save from your iPhone will appear here."
+            : ready
+              ? "Refresh after adding photos or videos on your iPhone."
+              : "Keep Luma open on your iPhone.";
     $("emptyAction").textContent = q
       ? "Clear search"
       : saved()
@@ -355,7 +515,7 @@ function updateSelection() {
     : plural(items.length);
   $("save").textContent = saved() ? "Export" : "Save originals";
   $("save").disabled = !selected.size || (!saved() && !ready);
-  $("save").hidden = !selected.size;
+  $("save").hidden = !selected.size || (!online && !saved());
   $("grid").classList.toggle("selecting", !!selected.size);
   $("select").textContent = selected.size ? "Clear" : "Select all";
   $("select").disabled = !items.length;
@@ -380,6 +540,7 @@ function selectAt(i, shift) {
 function getFiles(ids) {
   if (!ids.length) return;
   if (saved()) send("copy", ids);
+  else if (!online) $("pair").click();
   else {
     send("original", ids);
     notice("Requested " + plural(ids) + " from iPhone");
@@ -393,8 +554,12 @@ function setPicture(id) {
     box.textContent = "Unavailable";
     return;
   }
-  if (!saved() && !images.has("thumb" + id)) return;
+  if (!saved() && !images.has("thumb" + id)) {
+    box.textContent = online ? "" : "Not synced";
+    return;
+  }
   const img = new Image();
+  img.decoding = "async";
   img.alt = "";
   img.draggable = false;
   img.onerror = () => {
@@ -405,30 +570,101 @@ function setPicture(id) {
   img.src = mediaUrl("thumb", id);
   box.replaceWith(img);
 }
-function paint(reset = false) {
+// Animate only the visible tiles. Snapshot in viewport coordinates so a
+// sidebar change and an interrupted zoom both start at the displayed position.
+const gridCurve = (() => {
+  const spring = createSpring(0, "follow");
+  spring.setTarget(1);
+  const samples = [];
+  for (let i = 0; i < 28; i++) {
+    samples.push(spring.value.toFixed(4));
+    spring.step(1 / 120);
+  }
+  return "linear(" + samples.join(",") + ",1)";
+})();
+function captureTiles() {
+  if (reduced.matches) return null;
+  return new Map(
+    [...$("grid").children].map((el) => [el.id, el.getBoundingClientRect()]),
+  );
+}
+let layout,
+  visibleKey = "",
+  zoomFrame,
+  scrollFrame;
+function resizeGrid() {
+  $("scale").style.setProperty(
+    "--fill",
+    ((Number($("scale").value) - 105) / 195) * 100 + "%",
+  );
+  if (zoomFrame) return;
+  zoomFrame = requestAnimationFrame(() => {
+    zoomFrame = 0;
+    paint(true, captureTiles());
+  });
+}
+function placeTile(el, i, cols, step) {
+  const size = step - 3 + "px";
+  Object.assign(el.style, {
+    left: (i % cols) * step + "px",
+    top: Math.floor(i / cols) * step + "px",
+    width: size,
+    height: size,
+  });
+}
+function paint(reset = false, before = null) {
   if ($("library").hidden) return;
   const grid = $("grid"),
     sc = $("scroll"),
     w = grid.clientWidth;
-  let cols = Math.max(1, Math.floor(w / Number($("scale").value))),
-    step = (w + 3) / cols;
+  const cols = Math.max(1, Math.round((w + 3) / Number($("scale").value)));
+  const step = (w + 3) / cols;
+  const reflow = layout && (layout.cols !== cols || layout.step !== step);
+  const previous = layout;
+  const top = sc.scrollTop;
+  layout = { cols, step };
   grid.style.height = Math.ceil(items.length / cols) * step + "px";
-  const start = Math.max(0, Math.floor(sc.scrollTop / step) - 1) * cols;
+  if (reflow && previous && top > 0) {
+    const row = top / previous.step;
+    const index = Math.floor(row) * previous.cols;
+    sc.scrollTop = (Math.floor(index / cols) + (row % 1)) * step;
+  }
+  firstVisible = Math.floor(sc.scrollTop / step) * cols;
+  const start = Math.max(0, firstVisible - cols);
   const end = Math.min(
     items.length,
-    (Math.ceil((sc.scrollTop + sc.clientHeight) / step) + 1) * cols,
+    (Math.ceil((sc.scrollTop + sc.clientHeight) / step) + 2) * cols,
   );
-  for (const el of [...grid.children])
-    if (reset || +el.dataset.i < start || +el.dataset.i >= end) el.remove();
-  let ask = [];
+  const key = [start, end, cols, step].join("/");
+  if (!reset && visibleKey === key) return;
+  visibleKey = key;
+  statusLine();
+  for (const el of [...grid.children]) {
+    const i = +el.dataset.i;
+    if (i < start || i >= end || items[i]?.id !== el.dataset.id) el.remove();
+    else if (reflow) placeTile(el, i, cols, step);
+  }
+  const ask = [];
   for (let i = start; i < end; i++) {
     const x = items[i],
       id = x.id;
-    if (!saved() && ready && !requested.has(id) && !images.has("thumb" + id)) {
+    const existing = $("t" + id);
+    if (
+      !saved() &&
+      online &&
+      !images.has("thumb" + id) &&
+      !errors.has(id) &&
+      (!requested.has(id) || (!existing && pending.has(id)))
+    ) {
       ask.push(id);
       requested.add(id);
+      pending.add(id);
     }
-    if ($("t" + id)) continue;
+    if (existing) {
+      if (existing.firstElementChild.tagName !== "IMG" && !saved())
+        setPicture(id);
+      continue;
+    }
     const el = document.createElement("div");
     el.id = "t" + id;
     el.dataset.i = i;
@@ -448,12 +684,7 @@ function paint(reset = false) {
         selectAt(i, e.shiftKey);
       }
     };
-    Object.assign(el.style, {
-      left: (i % cols) * step + "px",
-      top: Math.floor(i / cols) * step + "px",
-      width: step - 3 + "px",
-      height: step - 3 + "px",
-    });
+    placeTile(el, i, cols, step);
     let placeholder = document.createElement("small"),
       mark = document.createElement("button");
     mark.title = "Select";
@@ -531,6 +762,32 @@ function paint(reset = false) {
     setPicture(id);
   }
   if (ask.length) send("thumb", ask);
+  if (before && reflow) {
+    const bounds = grid.getBoundingClientRect();
+    for (const el of grid.children) {
+      const old = before.get(el.id);
+      el.getAnimations().forEach((animation) => animation.cancel());
+      if (!old) {
+        el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 155 });
+        continue;
+      }
+      const i = +el.dataset.i;
+      const dx = old.left - bounds.left - (i % cols) * step;
+      const dy = old.top - bounds.top - Math.floor(i / cols) * step;
+      const transform =
+        "translate(" +
+        dx +
+        "px," +
+        dy +
+        "px) scale(" +
+        old.width / (step - 3) +
+        ")";
+      el.animate([{ transform }, { transform: "none" }], {
+        duration: 230,
+        easing: gridCurve,
+      });
+    }
+  }
   updateSelection();
 }
 function show(i) {
@@ -554,22 +811,37 @@ function show(i) {
   $("download").textContent = saved() ? "Export" : "Save original";
   $("open").hidden = !saved();
   const mode = x.video ? "movie" : "preview";
+  $("download").disabled = !saved() && !ready;
   if (!saved() && !images.has(mode + x.id)) {
-    box.textContent = x.video
-      ? "Preparing video on iPhone…"
-      : "Loading preview…";
-    send(mode, [x.id]);
+    if (images.has("thumb" + x.id)) {
+      const poster = new Image();
+      poster.src = mediaUrl("thumb", x.id);
+      poster.alt = x.name;
+      poster.className = "poster";
+      box.replaceChildren(poster);
+    } else
+      box.textContent = !online
+        ? "Preview not synced"
+        : x.video
+          ? "Preparing video on iPhone…"
+          : "Loading preview…";
+    if (online && !idle) send(mode, [x.id]);
+    else if (x.video || !images.has("thumb" + x.id))
+      notice("Pair your iPhone for this preview");
     return;
   }
   let video = x.video;
   const el = document.createElement(video ? "video" : "img");
   el.onerror = () =>
+    items[position] === x &&
     (box.textContent =
       "Preview unavailable. " +
       (saved()
         ? "Open in Windows to use your installed codecs."
         : "Try saving the original."));
   if (video) {
+    if (!saved() && images.has("thumb" + x.id))
+      el.poster = mediaUrl("thumb", x.id);
     el.controls = true;
     el.autoplay = true;
   }
@@ -577,7 +849,13 @@ function show(i) {
     video && !saved()
       ? src + "clip/" + x.id
       : mediaUrl(video ? "play" : "preview", x.id);
-  box.replaceChildren(el);
+  if (!video && box.querySelector(".poster") && box.firstChild.alt === x.name) {
+    const previous = box.firstChild;
+    el.onload = () => {
+      if (items[position] === x && box.firstChild === previous)
+        box.replaceChildren(el);
+    };
+  } else box.replaceChildren(el);
 }
 $("viewer").onclose = () => {
   $("media").replaceChildren();
@@ -619,19 +897,29 @@ $("select").onclick = () => {
 $("save").onclick = () => getFiles([...selected]);
 $("refresh").onclick = () => {
   if (saved()) send("scan");
+  else if (idle) {
+    send("stop");
+    $("pair").click();
+  } else if (!online) $("pair").click();
   else {
     send("refresh");
     notice("Refreshing library…");
   }
 };
-$("scale").oninput = () => paint(true);
+$("scale").oninput = resizeGrid;
 $("search").oninput = () => {
   selected.clear();
   anchor = null;
   $("scroll").scrollTop = 0;
   render();
 };
-$("scroll").onscroll = () => requestAnimationFrame(() => paint());
+$("scroll").onscroll = () => {
+  if (!scrollFrame)
+    scrollFrame = requestAnimationFrame(() => {
+      scrollFrame = 0;
+      paint();
+    });
+};
 window.onresize = () => {
   alignTab();
   paint(true);
@@ -682,9 +970,23 @@ for (const [id, amount] of [
   ["larger", 24],
 ]) {
   $(id).onclick = () => {
-    $("scale").value = Number($("scale").value) + amount;
-    paint(true);
+    const targetCols = Math.max(1, layout.cols - Math.sign(amount));
+    $("scale").value = Math.round(($("grid").clientWidth + 3) / targetCols);
+    resizeGrid();
   };
 }
+$("albums").onchange = () => {
+  selected.clear();
+  anchor = null;
+  $("scroll").scrollTop = 0;
+  render();
+};
+$("clearCache").onclick = () => present($("forget"));
+document.querySelector(".closeCache").onclick = () => $("forget").close();
+$("confirmClear").onclick = () => {
+  $("forget").close();
+  send("forget");
+};
 render();
+send("restore");
 send("scan");

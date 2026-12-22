@@ -1,6 +1,6 @@
 # Luma
 
-Browse the photos and videos on an iPhone from a Windows PC over a private Wi-Fi network. Luma uses a Rust Windows app and an Expo companion with a Swift PhotoKit module. Both apps must be open. No Apple ID, cloud relay or iCloud Photos sync is required by Luma.
+Browse the photos and videos on an iPhone from a Windows PC over a private Wi-Fi network. Luma uses a Rust Windows app and an Expo companion with a Swift PhotoKit module. Open both apps for pairing and full transfers. Synced previews are available offline on the PC. No Apple ID, cloud relay or iCloud Photos sync is required by Luma.
 
 ## Install
 
@@ -16,7 +16,7 @@ https://raw.githubusercontent.com/AdityaRoy999/ios-sync/main/source.json
 
 Use the sidebar button or **Ctrl+B** to hide and restore navigation. Luma remembers this setting on the PC. Use the magnifiers to change thumbnail size and **Newest first** to reverse the order. Click the question mark on the disconnected screen for pairing instructions.
 
-- **Browse** — the iPhone sends an index in capture order. Windows requests thumbnails for visible rows. Click a tile to preview. Arrow keys change items. A video preview is prepared on the phone and downloaded before playback. Long clips can take time. Use Refresh after changing the library.
+- **Browse** — the iPhone sends an index in capture order. Windows requests visible rows first and fills the remaining thumbnails in the background. The toolbar shows the capture date of the top row and sync progress. Use All albums to select a PhotoKit album. Click a tile to preview. Arrow keys change items. A video preview is prepared on the phone and downloaded before playback. Long clips can take time. Use Refresh after changing the library.
 - **Save originals** — use the circular checkmarks, Ctrl-click, Shift-click or Select all. Click Save originals or drag to Saved. The destination is `%USERPROFILE%\Pictures\Luma`. Duplicate names receive numbered suffixes. A Live Photo can produce a still and a separate video. The original camera resource may look different from the current Photos edit.
 - **From iPhone** — tap Select & send in the paired companion. This uses the native Photos picker and reads selected resources from PhotoKit.
 - **From Windows** — drop media files from Explorer into Luma. Approve on iPhone to add them to Photos. Use standard Photos-compatible formats such as JPEG, HEIC, PNG, MOV or MP4. Dropping a still and a video separately does not reconstruct a Live Photo.
@@ -24,9 +24,9 @@ Use the sidebar button or **Ctrl+B** to hide and restore navigation. Luma rememb
 
 ## Limits and privacy
 
-The gallery covers PhotoKit-accessible photos and videos, including bursts. Hidden, restricted, recently deleted and cloud-only originals may be inaccessible. There is no album, edit-history or deletion sync. Transfers need enough temporary storage on both devices. Reconnect if iOS suspends the app. The QR code expires after about three minutes before pairing. A paired session expires after about 15 minutes without requests. A VPN or guest network can block local access.
+The gallery covers PhotoKit-accessible photos and videos, including bursts. Hidden, restricted, recently deleted and cloud-only originals may be inaccessible. Album names and membership reflect the PhotoKit collections available to the app at refresh time. Folders are flattened. Luma does not sync edit history or delete originals. Transfers need enough temporary storage on both devices. iOS grants limited background time and can suspend transfers. Force-quitting stops them. Reopen Luma or pair again to resume missing thumbnails. The QR code expires after about three minutes before pairing. A paired session expires after about 15 minutes without requests. A VPN or guest network can block local access.
 
-The QR code contains a random session path and a SHA-256 fingerprint for a temporary TLS certificate. The iPhone checks the certificate before it sends library data. Windows stores previews under LocalAppData during the session and removes its session directory on normal exit. Saved files persist. Unexpected termination can leave cached files. No telemetry or project backend is needed for media transfer.
+The QR code contains a random session path and a SHA-256 fingerprint for a temporary TLS certificate. The iPhone checks the certificate before it sends library data. Windows keeps the latest catalog, albums, thumbnails and requested JPEG previews under `%LOCALAPPDATA%\Luma\Gallery` in your Windows account. This cache is not separately encrypted. Video previews are session files removed at the next start. Disconnect and use **Clear cache** to remove offline data without touching Saved originals. Full-resolution exports and uncached video playback require the iPhone to be available. No telemetry or project backend is needed for media transfer.
 
 ## Build
 

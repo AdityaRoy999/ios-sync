@@ -1,4 +1,5 @@
 #![windows_subsystem = "windows"]
+mod catalog;
 mod library;
 mod link;
 use serde_json::{Value, json};
@@ -62,7 +63,7 @@ fn main() {
     let folder = PathBuf::from(std::env::var_os("USERPROFILE").unwrap())
         .join("Pictures")
         .join("Luma");
-    let cache = base.join(link::random());
+    let cache = base.join("Gallery");
     fs::create_dir_all(&cache).unwrap();
     fs::create_dir_all(&folder).unwrap();
     let events = EventLoopBuilder::<Action>::with_user_event().build();
@@ -120,6 +121,7 @@ fn main() {
         });
     }
     let proxy = events.create_proxy();
+    let catalog = catalog::worker(cache.clone(), proxy.clone());
     let ipc = proxy.clone();
     let dropper = proxy.clone();
     let mut context = wry::WebContext::new(Some(base.join("WebView")));
@@ -182,7 +184,6 @@ fn main() {
                 if let Some(s) = session.take() {
                     s.stop.shutdown()
                 }
-                let _ = fs::remove_dir_all(&cache);
                 *flow = ControlFlow::Exit;
             }
             Event::UserEvent(Action::Show(v)) => {
@@ -229,6 +230,11 @@ fn main() {
                         .collect::<Vec<_>>()
                 };
                 match v["op"].as_str().unwrap_or_default() {
+                    "restore" | "snapshot" | "forget" => {
+                        if v["op"] == "snapshot" || !paired {
+                            let _ = catalog.send(v);
+                        }
+                    }
                     "sidebar" => {
                         let flag = base.join("sidebar-closed");
                         if v["closed"] == true {
@@ -304,11 +310,23 @@ fn main() {
                             }
                         });
                     }
+                    "warm" => {
+                        if let Some(s) = session.as_ref().filter(|_| paired) {
+                            let mut queue = s.pending.lock().unwrap();
+                            queue.extend(ids.into_iter().map(|id| json!({"op":"thumb","id":id})));
+                        }
+                    }
                     "thumb" | "preview" | "movie" | "original" | "refresh" => {
                         if let Some(s) = session.as_ref().filter(|_| paired) {
                             if v["op"] == "refresh" {
                                 s.pending.lock().unwrap().retain(|a| a["op"] != "thumb");
                                 s.queue(json!({"op":"refresh"}));
+                            }
+                            if v["op"] == "thumb" {
+                                s.pending.lock().unwrap().retain(|job| {
+                                    job["op"] != "thumb"
+                                        || !ids.contains(&job["id"].as_str().unwrap_or_default())
+                                });
                             }
                             for id in ids.into_iter().rev() {
                                 s.queue(json!({"op":v["op"],"id":id}));

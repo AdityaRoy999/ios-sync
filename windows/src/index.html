@@ -50,27 +50,37 @@ __SOLAR__
   </section>
   <section id="library" hidden>
     <div class="bar" id="bar">
-      <button id="order" title="Reverse order"><i data-icon="sort-by-time"></i><span>Newest first</span></button>
-      <div id="hint"></div>
+      <div class="filters">
+        <label id="albumPicker"><i data-icon="album"></i><select id="albums" aria-label="iPhone album"><option value="">All albums</option></select></label>
+        <button id="order" title="Reverse order"><i data-icon="sort-by-time"></i><span>Newest first</span></button>
+      </div>
+      <div class="timeline"><strong id="captureDate"></strong><span id="hint"></span></div>
+      <button id="clearCache" hidden>Clear cache</button>
       <div class="zoom">
         <button id="smaller" aria-label="Smaller thumbnails"><i data-icon="magnifier-zoom-out"></i></button>
         <input id="scale" type="range" min="105" max="300" value="168" aria-label="Thumbnail size">
         <button id="larger" aria-label="Larger thumbnails"><i data-icon="magnifier-zoom-in"></i></button>
       </div>
     </div>
-    <div id="scroll"><div id="grid"></div></div>
+    <div id="frost" hidden></div><div id="scroll"><div id="grid"></div></div>
     <div id="empty" hidden>
       <i data-icon="inbox-in"></i><h2></h2><p></p>
       <button id="emptyAction" class="glass"></button>
     </div>
   </section>
 </main>
+<dialog id="forget" class="sheet glass">
+  <h2>Clear offline library?</h2>
+  <p>This removes the index, albums and cached previews on this PC. Saved originals and your iPhone are unaffected.</p>
+  <button class="glass closeCache">Cancel</button>
+  <button class="primary" id="confirmClear">Clear cache</button>
+</dialog>
 <dialog id="guide" class="sheet glass" aria-labelledby="how">
   <button class="close circle" aria-label="Close"><i data-icon="close-circle"></i></button>
   <h2 id="how">Connect to Luma</h2>
   <div class="step"><i data-icon="wi-fi-router"></i><div><strong>Join the same Wi-Fi</strong><p>Use a private network on both devices. Allow Luma on private networks if Windows asks.</p></div></div>
   <div class="step"><i data-icon="qr-code"></i><div><strong>Scan the pairing code</strong><p>Choose Pair iPhone here. In Luma on your iPhone, tap Scan Windows code.</p></div></div>
-  <div class="step"><i data-icon="gallery"></i><div><strong>Allow full access to Photos</strong><p>Allow Local Network access and keep Luma open on your iPhone while browsing.</p></div></div>
+  <div class="step"><i data-icon="gallery"></i><div><strong>Allow full access to Photos</strong><p>Allow Local Network access. Keep Luma open for long transfers.</p></div></div>
   <button id="guideAction" class="primary">Pair iPhone</button>
   <small class="credits">Luma 0.2.1 · Solar icons by 480 Design · CC BY 4.0</small>
 </dialog>
@@ -79,7 +89,7 @@ __SOLAR__
   <h2 id="pairTitle">Pair your iPhone</h2>
   <p>In Luma on your iPhone, tap <strong>Scan Windows code</strong> and point your camera here.</p>
   <div id="qr">Preparing code…</div><div id="address"></div>
-  <small>Use the same Wi-Fi on both devices. Keep this code private.</small>
+  <small>Pair only with your own PC. It keeps a local copy of album names, dates and previews.</small>
 </dialog>
 <dialog id="viewer" aria-label="Media preview">
   <div class="viewerTop">

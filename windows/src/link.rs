@@ -84,10 +84,16 @@ impl Link {
             let weak = Arc::downgrade(&self);
             let started = std::time::Instant::now();
             tokio::spawn(async move {
+                let mut idle = false;
                 loop {
-                    tokio::time::sleep(Duration::from_secs(10)).await;
+                    tokio::time::sleep(Duration::from_secs(3)).await;
                     let Some(link) = weak.upgrade() else { return };
                     let last = *link.last_seen.lock().unwrap();
+                    let silent = last.is_some_and(|t| t.elapsed().as_secs() >= 12);
+                    if silent != idle {
+                        idle = silent;
+                        send(&link.proxy, json!({"idle":idle}));
+                    }
                     if last.map_or(started.elapsed().as_secs() > 180, |t| {
                         t.elapsed().as_secs() > 900
                     }) {
@@ -195,24 +201,34 @@ async fn handle(
     let emit = |v| send(&s.proxy, v);
     *s.last_seen.lock().unwrap() = Some(std::time::Instant::now());
     match op.as_str() {
-        "poll" => {
-            for _ in 0..20 {
+        "poll" | "tiles" => {
+            // v1.0.3 polls /poll/0 for all operations. New clients dedicate
+            // a separate worker to /tiles so decoding never stalls user input.
+            for _ in 0..60 {
                 let mut jobs = vec![];
                 {
                     let mut q = s.pending.lock().unwrap();
-                    while jobs.len() < 12 {
-                        let Some(item) = q.pop_front() else { break };
-                        let more = item["op"] == "thumb";
-                        jobs.push(item);
-                        if !more {
-                            break;
+                    let tiles = op == "tiles";
+                    let legacy = !tiles && id == "0";
+                    if let Some(pos) = q
+                        .iter()
+                        .position(|job| legacy || (job["op"] == "thumb") == tiles)
+                    {
+                        let first = q.remove(pos).unwrap();
+                        let batch = first["op"] == "thumb";
+                        jobs.push(first);
+                        while batch
+                            && jobs.len() < 6
+                            && q.get(pos).is_some_and(|j| j["op"] == "thumb")
+                        {
+                            jobs.push(q.remove(pos).unwrap());
                         }
                     }
                 }
                 if !jobs.is_empty() {
                     return Ok(Json(jobs).into_response());
                 }
-                tokio::time::sleep(Duration::from_millis(75)).await;
+                tokio::time::sleep(Duration::from_millis(24)).await;
             }
             return Ok(Json(json!([])).into_response());
         }
@@ -230,6 +246,22 @@ async fn handle(
             }
             emit(json!({"page":data,"first":id=="0"}));
         }
+        "album" => {
+            let bytes = to_bytes(body, 200_000)
+                .await
+                .map_err(|_| S::PAYLOAD_TOO_LARGE)?;
+            let album: Value = serde_json::from_slice(&bytes).map_err(|_| S::BAD_REQUEST)?;
+            if !album["name"].is_string()
+                || !album["key"].is_string()
+                || !album["ids"]
+                    .as_array()
+                    .is_some_and(|ids| ids.iter().all(Value::is_string))
+            {
+                return Err(S::BAD_REQUEST);
+            }
+            emit(json!({"album":album}));
+        }
+        "albumsDone" => emit(json!({"albumsDone":true})),
         "ready" => emit(json!({"ready":true})),
         "bye" => {
             emit(json!({"offline":true}));
@@ -237,7 +269,8 @@ async fn handle(
         }
         "failed" => {
             s.outgoing.lock().unwrap().remove(&id);
-            emit(json!({"failed":id}))
+            let mode = to_bytes(body, 32).await.unwrap_or_default();
+            emit(json!({"failed":id,"mode":String::from_utf8_lossy(&mode)}))
         }
         "accepted" => {
             s.outgoing.lock().unwrap().remove(&id);
@@ -270,7 +303,11 @@ async fn handle(
             if !b.starts_with(&[255, 216]) {
                 return Err(S::BAD_REQUEST);
             }
-            tokio::fs::write(s.cache.join(format!("{op}{id}.jpg")), b)
+            let tmp = s.cache.join(format!("{}.part", random()));
+            tokio::fs::write(&tmp, b)
+                .await
+                .map_err(|_| S::INTERNAL_SERVER_ERROR)?;
+            tokio::fs::rename(tmp, s.cache.join(format!("{op}{id}.jpg")))
                 .await
                 .map_err(|_| S::INTERNAL_SERVER_ERROR)?;
             emit(json!({"image":id,"mode":op}));
