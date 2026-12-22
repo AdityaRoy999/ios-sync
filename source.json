@@ -1,0 +1,41 @@
+{
+  "name": "Luma",
+  "identifier": "com.lumapair.source",
+  "sourceURL": "https://raw.githubusercontent.com/AdityaRoy999/ios-sync/main/source.json",
+  "iconURL": "https://raw.githubusercontent.com/AdityaRoy999/ios-sync/main/phone/icon.png",
+  "tintColor": "63DFC4",
+  "apps": [
+    {
+      "name": "Luma",
+      "bundleIdentifier": "com.lumapair.companion",
+      "developerName": "AdityaRoy999",
+      "iconURL": "https://raw.githubusercontent.com/AdityaRoy999/ios-sync/main/phone/icon.png",
+      "tintColor": "63DFC4",
+      "localizedDescription": "Pair your iPhone with Luma for Windows to browse your library and transfer original photos and videos over local Wi-Fi.",
+      "versions": [
+        {
+          "version": "1.0.2",
+          "buildVersion": "2",
+          "date": "2026-12-22T18:21:55Z",
+          "size": 8924823,
+          "minOSVersion": "16.4",
+          "downloadURL": "https://github.com/AdityaRoy999/ios-sync/releases/download/ios-1.0.2/Luma.ipa"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSCameraUsageDescription": "Scan the pairing code on your PC.",
+          "NSLocalNetworkUsageDescription": "Connect to your Windows computer over local Wi-Fi.",
+          "NSPhotoLibraryAddUsageDescription": "Save photos and videos you accept from Windows.",
+          "NSPhotoLibraryUsageDescription": "Share your library with the PC you pair and export original files."
+        }
+      },
+      "version": "1.0.2",
+      "versionDate": "2026-12-22T18:21:55Z",
+      "downloadURL": "https://github.com/AdityaRoy999/ios-sync/releases/download/ios-1.0.2/Luma.ipa",
+      "size": 8924823
+    }
+  ],
+  "news": []
+}
