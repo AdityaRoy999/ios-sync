@@ -129,6 +129,9 @@ let tab = 0,
   downloaded = new Map(),
   position = -1;
 const albums = new Map();
+const masters = new Map();
+let supportsOriginals = false;
+let viewerRequest = "";
 const pending = new Set();
 let idle = false,
   cursor = 0,
@@ -229,7 +232,11 @@ function notice(msg) {
 function receive(v) {
   if (v.percent !== undefined)
     notice(
-      (v.movie ? "Receiving preview · " : "Saving original · ") +
+      (v.master
+        ? "Loading original · "
+        : v.movie
+          ? "Receiving preview · "
+          : "Saving original · ") +
         v.percent +
         "%",
     );
@@ -254,11 +261,14 @@ function receive(v) {
   if (v.idle !== undefined && online) {
     idle = v.idle;
     render();
+    if ($("viewer").open && !saved() && !masters.has(items[position]?.id))
+      show(position);
     if (idle) notice("Sync paused · Reopen Luma on iPhone to resume");
   }
   if (v.restored && !online && !remote.length && v.restored.items?.length) {
     remote = v.restored.items;
     images = new Set(v.cached);
+    for (const file of v.files ?? []) masters.set(file.split(".")[0], file);
     for (const album of v.restored.albums) addAlbum(album);
     render();
   }
@@ -266,6 +276,7 @@ function receive(v) {
     $("grid").replaceChildren();
     remote = [];
     images.clear();
+    masters.clear();
     errors.clear();
     downloaded.clear();
     activeIds.clear();
@@ -278,6 +289,8 @@ function receive(v) {
     requested.clear();
     pending.clear();
     render();
+    if ($("viewer").open && !saved() && !masters.has(items[position]?.id))
+      show(position);
     if (!$("pairing").open && remote.length)
       notice("Offline · Synced previews are still available");
   }
@@ -291,6 +304,7 @@ function receive(v) {
       anchor = null;
       remote = [];
       ready = false;
+      supportsOriginals = false;
       resetAlbums();
       activeIds.clear();
       cursor = synced = 0;
@@ -313,10 +327,13 @@ function receive(v) {
     clearTimeout(paintTimer);
     paintTimer = null;
     ready = true;
+    supportsOriginals = !!v.masters;
     remote.sort((a, b) => b.time - a.time);
     render();
     snapshot();
     prefetch();
+    if ($("viewer").open && !saved() && !masters.has(items[position]?.id))
+      show(position);
   }
   if (v.album && online) addAlbum(v.album);
   if (v.albumsDone) {
@@ -347,6 +364,7 @@ function receive(v) {
     rescan = setTimeout(() => send("scan"), 300);
   }
   if (v.image) {
+    if (v.mode === "master") masters.set(v.image, v.file);
     if (v.mode === "thumb") {
       pending.delete(v.image);
       if (activeIds.has(v.image) && !images.has("thumb" + v.image)) synced++;
@@ -369,6 +387,10 @@ function receive(v) {
       show(position);
   }
   if (v.failed) {
+    if (v.mode === "master" && items[position]?.id === v.failed) {
+      $("meta").textContent = date(items[position]) + " · Original unavailable";
+      viewerRequest = "";
+    }
     if (v.mode === "thumb" || (!v.mode && pending.has(v.failed))) {
       pending.delete(v.failed);
       errors.add(v.failed);
@@ -420,6 +442,10 @@ function switchTab(i) {
 function render() {
   counts();
   tabs.forEach((b, i) => {
+    const label = ["Library", "Photos", "Videos", "Saved"][i];
+    const count = b.querySelector("b").textContent;
+    b.title = label + (count ? " · " + count : "");
+    b.setAttribute("aria-label", b.title);
     b.classList.toggle("active", tab === i);
     if (tab === i) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
@@ -435,7 +461,8 @@ function render() {
         : "Indexing…"
       : "Disconnected";
   const action = online ? "Disconnect" : "Pair iPhone";
-  $("linkBtn").title = action;
+  $("device").title = "iPhone · " + $("state").textContent;
+  $("linkBtn").title = $("state").textContent + " · " + action;
   $("linkBtn").setAttribute("aria-label", action);
   $("linkBtn").innerHTML = svg(online ? "power" : "add-circle");
   $("welcome").hidden = online || saved() || !!remote.length;
@@ -464,12 +491,14 @@ function render() {
     (x) =>
       (tab === 0 || saved() || x.video === (tab === 2)) &&
       (!album || album.ids.has(x.id)) &&
+      (rangeStart === null || (x.time >= rangeStart && x.time < rangeEnd)) &&
       x.name.toLowerCase().includes(q),
   );
   if (oldest) items.reverse();
   const empty = $("empty");
   empty.hidden = !!items.length;
-  $("bar").hidden = !items.length && !album && (saved() || !albums.size);
+  $("bar").hidden =
+    rangeStart === null && !items.length && !album && (saved() || !albums.size);
   $("frost").hidden = !items.length;
   $("select").hidden = !items.length;
   $("tools").hidden = !$("welcome").hidden || (!items.length && !q && saved());
@@ -505,6 +534,13 @@ function render() {
           : "Pair iPhone"
         : "Refresh";
     $("emptyAction").hidden = !saved() && !ready && !q;
+    if (rangeStart !== null) {
+      empty.querySelector("h2").textContent = "No items in this range";
+      empty.querySelector("p").textContent =
+        "Try another date or clear the date filter.";
+      $("emptyAction").hidden = false;
+      $("emptyAction").textContent = "Clear dates";
+    }
   }
   updateSelection();
   paint(true);
@@ -630,6 +666,7 @@ function paint(reset = false, before = null) {
     sc.scrollTop = (Math.floor(index / cols) + (row % 1)) * step;
   }
   firstVisible = Math.floor(sc.scrollTop / step) * cols;
+  syncRail(sc);
   const start = Math.max(0, firstVisible - cols);
   const end = Math.min(
     items.length,
@@ -792,81 +829,126 @@ function paint(reset = false, before = null) {
 }
 function show(i) {
   if (!items[i]) return;
+  stopPlayback();
   position = i;
   const x = items[i],
     box = $("media");
   if (!$("viewer").open) present($("viewer"));
   $("filename").textContent = x.name;
-  $("meta").textContent =
-    date(x) +
-    (saved()
-      ? "   ·   " + (x.size / 1048576).toFixed(2) + " MB"
-      : "   ·   " +
-        x.width +
-        " × " +
-        x.height +
-        (x.video ? "   ·   Video preview" : ""));
+  const file = !saved() && masters.get(x.id);
+  const mode = supportsOriginals ? "master" : x.video ? "movie" : "preview";
+  const connected = online && ready && !idle;
+  const legacy =
+    !file && !saved() && images.has((x.video ? "movie" : "preview") + x.id);
   $("prev").disabled = !i;
   $("next").disabled = i === items.length - 1;
   $("download").textContent = saved() ? "Export" : "Save original";
-  $("open").hidden = !saved();
-  const mode = x.video ? "movie" : "preview";
-  $("download").disabled = !saved() && !ready;
-  if (!saved() && !images.has(mode + x.id)) {
-    if (images.has("thumb" + x.id)) {
-      const poster = new Image();
-      poster.src = mediaUrl("thumb", x.id);
-      poster.alt = x.name;
-      poster.className = "poster";
-      box.replaceChildren(poster);
-    } else
-      box.textContent = !online
-        ? "Preview not synced"
-        : x.video
-          ? "Preparing video on iPhone…"
-          : "Loading preview…";
-    if (online && !idle) send(mode, [x.id]);
-    else if (x.video || !images.has("thumb" + x.id))
-      notice("Pair your iPhone for this preview");
+  $("download").disabled = !saved() && !connected && (!file || x.live);
+  $("open").hidden = !saved() && !file;
+  const meta = (text) => ($("meta").textContent = date(x) + " · " + text);
+  const placeholder = () => {
+    if (!images.has("thumb" + x.id)) {
+      box.textContent = online
+        ? "Waiting for iPhone…"
+        : "Pair iPhone to load the original";
+      return;
+    }
+    const img = new Image();
+    img.src = mediaUrl("thumb", x.id);
+    img.alt = x.name;
+    img.className = "poster";
+    box.replaceChildren(img);
+  };
+  if (!file && !saved() && ((connected && supportsOriginals) || !legacy)) {
+    placeholder();
+    if (!connected) {
+      meta(
+        online && !idle
+          ? "Indexing…"
+          : "Thumbnail only · Reconnect for original",
+      );
+      viewerRequest = "";
+    } else {
+      meta(
+        supportsOriginals
+          ? "Loading original…"
+          : "Loading preview · Update Luma on iPhone for originals",
+      );
+      if (viewerRequest !== mode + x.id) send(mode, [x.id]);
+      viewerRequest = mode + x.id;
+    }
     return;
   }
-  let video = x.video;
-  const el = document.createElement(video ? "video" : "img");
-  el.onerror = () =>
-    items[position] === x &&
-    (box.textContent =
-      "Preview unavailable. " +
-      (saved()
-        ? "Open in Windows to use your installed codecs."
-        : "Try saving the original."));
-  if (video) {
-    if (!saved() && images.has("thumb" + x.id))
-      el.poster = mediaUrl("thumb", x.id);
-    el.controls = true;
+  viewerRequest = "";
+  const el = document.createElement(x.video ? "video" : "img");
+  const isOriginal = !!file || saved();
+  meta(
+    isOriginal
+      ? "Opening original…"
+      : "Cached preview · Reconnect for original",
+  );
+  const readyMedia = () => {
+    if (items[position]?.id !== x.id || !$("viewer").open) return;
+    const width = x.video ? el.videoWidth : el.naturalWidth;
+    const height = x.video ? el.videoHeight : el.naturalHeight;
+    meta(
+      width +
+        " × " +
+        height +
+        " · " +
+        (isOriginal ? "Original" : "Preview only"),
+    );
+    if (!x.video) box.replaceChildren(el);
+  };
+  el.onerror = () => {
+    if (items[position]?.id !== x.id || !$("viewer").open) return;
+    if (x.video) stopPlayback();
+    meta(isOriginal ? "Original available" : "Preview unavailable");
+    box.textContent = isOriginal
+      ? "Use Open in Windows to view this format."
+      : "Reconnect your iPhone for the original.";
+  };
+  if (x.video) {
+    attachPlayer(el);
     el.autoplay = true;
+    el.onloadedmetadata = readyMedia;
+    box.replaceChildren(el);
+  } else {
+    el.onload = readyMedia;
+    el.alt = x.name;
+    if (!saved()) placeholder();
+    else box.textContent = "Opening original…";
   }
-  el.src =
-    video && !saved()
+  el.src = file
+    ? src + "master/" + file
+    : x.video && !saved()
       ? src + "clip/" + x.id
-      : mediaUrl(video ? "play" : "preview", x.id);
-  if (!video && box.querySelector(".poster") && box.firstChild.alt === x.name) {
-    const previous = box.firstChild;
-    el.onload = () => {
-      if (items[position] === x && box.firstChild === previous)
-        box.replaceChildren(el);
-    };
-  } else box.replaceChildren(el);
+      : mediaUrl(x.video ? "play" : "preview", x.id);
 }
+$("media").onclick = (event) => {
+  if (event.target === $("media")) $("viewer").close();
+};
 $("viewer").onclose = () => {
+  stopPlayback();
   $("media").replaceChildren();
   position = -1;
+  viewerRequest = "";
 };
 $("prev").onclick = () => show(position - 1);
 $("next").onclick = () => show(position + 1);
-$("download").onclick = () => getFiles([items[position].id]);
-$("open").onclick = () => send("open", [items[position].id]);
+$("download").onclick = () => {
+  const x = items[position];
+  const file = masters.get(x.id);
+  if (!saved() && file && !x.live) send("saveMaster", [file, x.name]);
+  else getFiles([x.id]);
+};
+$("open").onclick = () => {
+  const id = items[position].id;
+  if (saved()) send("open", [id]);
+  else if (masters.has(id)) send("openMaster", [masters.get(id)]);
+};
 document.onkeydown = (e) => {
-  if ($("guide").open || albumPanel.matches(":popover-open")) return;
+  if ($("guide").open || document.querySelector(":popover-open")) return;
   if (
     e.ctrlKey &&
     e.key.toLowerCase() === "b" &&
@@ -877,6 +959,7 @@ document.onkeydown = (e) => {
     return;
   }
   if ($("viewer").open) {
+    if (playbackKeys(e)) return;
     if (e.key === "ArrowRight") show(position + 1);
     if (e.key === "ArrowLeft") show(position - 1);
   } else if (!$("pairing").open && e.target !== $("search")) {
@@ -950,6 +1033,7 @@ $("guideAction").onclick = () => {
   $("pair").click();
 };
 $("emptyAction").onclick = () => {
+  if (rangeStart !== null) return applyRange(null, null);
   if ($("search").value) {
     $("search").value = "";
     $("search").oninput();
@@ -1107,7 +1191,17 @@ albumPanel.addEventListener("beforetoggle", (e) => {
 window.addEventListener("resize", () => {
   if (albumPanel.matches(":popover-open")) positionAlbums();
 });
-albumQuery.oninput = () => renderAlbums(null);
+albumQuery.oninput = () => {
+  const start = albumPanel.offsetHeight;
+  albumPanel.getAnimations().forEach((a) => a.cancel());
+  renderAlbums(null);
+  const end = albumPanel.offsetHeight;
+  if (reduced.matches || start === end) return;
+  albumPanel.animate([{ height: start + "px" }, { height: end + "px" }], {
+    duration: 210,
+    easing: gridCurve,
+  });
+};
 albumQuery.onkeydown = (e) => {
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault();
@@ -1135,6 +1229,7 @@ albumList.onclick = (e) => {
   const row = e.target.closest('[role="option"]');
   if (row) chooseAlbum(row.dataset.key);
 };
+initControls();
 render();
 send("restore");
 send("scan");

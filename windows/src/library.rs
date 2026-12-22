@@ -137,6 +137,65 @@ pub fn copy(p: &Path, dir: &Path) -> io::Result<()> {
     }
     Ok(())
 }
+pub fn master_path(dir: &Path, key: &str) -> Option<PathBuf> {
+    let (id, ext) = key.split_once('.')?;
+    if id.is_empty()
+        || id.len() > 80
+        || !id
+            .bytes()
+            .chain(ext.bytes())
+            .all(|c| c.is_ascii_alphanumeric())
+    {
+        return None;
+    }
+    let path = dir.join(format!("master{key}"));
+    kind(&path)?;
+    Some(path)
+}
+
+// Decode HEIF and RAW at native dimensions using the installed Windows codecs.
+// Only the display surface is converted. The original resource stays untouched.
+fn decoded_png(path: &Path) -> windows::core::Result<Vec<u8>> {
+    use windows::{
+        Graphics::Imaging::*,
+        Storage::{FileAccessMode, StorageFile, Streams::*},
+        Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize},
+    };
+    unsafe { RoInitialize(RO_INIT_MULTITHREADED)? };
+    struct Runtime;
+    impl Drop for Runtime {
+        fn drop(&mut self) {
+            unsafe { RoUninitialize() }
+        }
+    }
+    let _runtime = Runtime;
+    let file = StorageFile::GetFileFromPathAsync(&windows::core::HSTRING::from(path.as_os_str()))?
+        .join()?;
+    let input = file.OpenAsync(FileAccessMode::Read)?.join()?;
+    let decoder = BitmapDecoder::CreateAsync(&input)?.join()?;
+    let pixels = decoder
+        .GetSoftwareBitmapTransformedAsync(
+            BitmapPixelFormat::Bgra8,
+            BitmapAlphaMode::Straight,
+            &BitmapTransform::new()?,
+            ExifOrientationMode::RespectExifOrientation,
+            ColorManagementMode::ColorManageToSRgb,
+        )?
+        .join()?;
+    let stream = InMemoryRandomAccessStream::new()?;
+    let encoder = BitmapEncoder::CreateAsync(BitmapEncoder::PngEncoderId()?, &stream)?.join()?;
+    encoder.SetSoftwareBitmap(&pixels)?;
+    encoder.FlushAsync()?.join()?;
+    let len = stream.Size()? as u32;
+    let buffer = stream
+        .GetInputStreamAt(0)?
+        .ReadAsync(&Buffer::Create(len)?, len, InputStreamOptions::None)?
+        .join()?;
+    let mut bytes = vec![0; len as usize];
+    DataReader::FromBuffer(&buffer)?.ReadBytes(&mut bytes)?;
+    Ok(bytes)
+}
+
 pub fn media(req: &Request<Vec<u8>>, idx: &Index, cache: &Path) -> io::Result<Response<Vec<u8>>> {
     let fail = || io::Error::other("Preview unavailable");
     let (mode, id) = req
@@ -145,13 +204,15 @@ pub fn media(req: &Request<Vec<u8>>, idx: &Index, cache: &Path) -> io::Result<Re
         .trim_start_matches('/')
         .split_once('/')
         .ok_or_else(fail)?;
-    let p = if mode == "clip" && id.len() <= 80 && id.bytes().all(|b| b.is_ascii_alphanumeric()) {
+    let p = if mode == "master" {
+        master_path(cache, id).ok_or_else(fail)?
+    } else if mode == "clip" && id.len() <= 80 && id.bytes().all(|b| b.is_ascii_alphanumeric()) {
         cache.join(format!("clip{id}.mp4"))
     } else {
         idx.read().unwrap().get(id).cloned().ok_or_else(fail)?
     };
     let mut res = Response::builder().header("Cache-Control", "private, max-age=3600");
-    if matches!(mode, "play" | "clip") && kind(&p) == Some(true) {
+    if matches!(mode, "play" | "clip" | "master") && kind(&p) == Some(true) {
         let mut f = File::open(&p)?;
         let len = f.metadata()?.len();
         let range = req
@@ -190,9 +251,8 @@ pub fn media(req: &Request<Vec<u8>>, idx: &Index, cache: &Path) -> io::Result<Re
     let buf = if small && file.exists() {
         fs::read(file)?
     } else {
-        let size = if small { "420" } else { "3840" };
         let executable = Path::new(r"C:\ffmpeg\ffmpeg.exe");
-        if !executable.is_file() && kind(&p) == Some(false) {
+        if (!small || !executable.is_file()) && kind(&p) == Some(false) {
             let mime = match p
                 .extension()
                 .unwrap()
@@ -202,13 +262,20 @@ pub fn media(req: &Request<Vec<u8>>, idx: &Index, cache: &Path) -> io::Result<Re
             {
                 "jpg" | "jpeg" => "image/jpeg",
                 "png" => "image/png",
-                "webp" => "image/webp",
                 "gif" => "image/gif",
+                "webp" => "image/webp",
                 "avif" => "image/avif",
-                _ => return Err(fail()),
+                "bmp" => "image/bmp",
+                _ => {
+                    if let Ok(bytes) = decoded_png(&p) {
+                        return Ok(res.header("Content-Type", "image/png").body(bytes).unwrap());
+                    }
+                    return Err(fail());
+                }
             };
             return Ok(res.header("Content-Type", mime).body(fs::read(p)?).unwrap());
         }
+        let size = "420";
         let output=Command::new(executable).creation_flags(0x08000000)
  .args(["-nostdin","-v","error","-threads","2","-protocol_whitelist","file,pipe","-format_whitelist","mov,mp4,m4a,3gp,3g2,mj2,image2,jpeg_pipe,png_pipe,webp_pipe,tiff_pipe,bmp_pipe,gif,avi,matroska,webm,heif,avif","-i"]).arg(p)
  .args(["-frames:v","1","-vf",&format!("scale=w='min({size},iw)':h='min({size},ih)':force_original_aspect_ratio=decrease"),"-q:v","2","-f","image2pipe","-vcodec","mjpeg","pipe:1"]).output()?;
@@ -225,6 +292,21 @@ pub fn media(req: &Request<Vec<u8>>, idx: &Index, cache: &Path) -> io::Result<Re
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn master_bytes_and_paths() {
+        let d = std::env::temp_dir().join(crate::link::random());
+        fs::create_dir(&d).unwrap();
+        let bytes = b"exact image bytes";
+        fs::write(master_path(&d, "abc.jpg").unwrap(), bytes).unwrap();
+        let req = Request::builder()
+            .uri("/master/abc.jpg")
+            .body(vec![])
+            .unwrap();
+        assert_eq!(media(&req, &Index::default(), &d).unwrap().body(), bytes);
+        assert!(master_path(&d, "../abc.jpg").is_none());
+        assert!(master_path(&d, "abc.exe").is_none());
+        fs::remove_dir_all(d).unwrap();
+    }
     #[test]
     fn movie_seeking() {
         let dir = std::env::temp_dir().join(crate::link::random());

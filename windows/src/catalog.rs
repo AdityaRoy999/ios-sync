@@ -29,10 +29,18 @@ fn restore(dir: &Path) -> io::Result<Value> {
         .filter_map(|v| v["id"].as_str())
         .collect();
     let mut cached = Vec::new();
+    let mut masters = Vec::new();
     for entry in fs::read_dir(dir)?.flatten() {
         let file = entry.file_name();
         let name = file.to_string_lossy();
-        if let Some(key) = name.strip_suffix(".jpg") {
+        if let Some(key) = name.strip_prefix("master") {
+            if crate::library::master_path(dir, key).is_some()
+                && key.split_once('.').is_some_and(|(id, _)| ids.contains(id))
+            {
+                masters.push(key.to_string());
+                continue;
+            }
+        } else if let Some(key) = name.strip_suffix(".jpg") {
             if key
                 .strip_prefix("thumb")
                 .or_else(|| key.strip_prefix("preview"))
@@ -46,7 +54,7 @@ fn restore(dir: &Path) -> io::Result<Value> {
         }
         let _ = fs::remove_file(entry.path());
     }
-    Ok(json!({"restored":data,"cached":cached}))
+    Ok(json!({"restored":data,"cached":cached,"files":masters}))
 }
 
 pub fn worker(dir: PathBuf, proxy: Proxy) -> mpsc::Sender<Value> {
@@ -82,12 +90,20 @@ mod tests {
         let data = json!({"items":[{"id":"A","time":10}],"albums":[{"name":"旅行","ids":["A"]}]});
         snapshot(&dir, &data).unwrap();
         snapshot(&dir, &data).unwrap();
-        for file in ["thumbA.jpg", "thumbB.jpg", "unfinished.part"] {
+        for file in [
+            "thumbA.jpg",
+            "thumbB.jpg",
+            "unfinished.part",
+            "masterA.heic",
+            "masterB.mov",
+        ] {
             fs::write(dir.join(file), [1]).unwrap();
         }
         let v = restore(&dir).unwrap();
         assert_eq!(v["restored"], data);
         assert_eq!(v["cached"], json!(["thumbA"]));
+        assert_eq!(v["files"], json!(["A.heic"]));
+        assert!(!dir.join("masterB.mov").exists());
         assert!(!dir.join("thumbB.jpg").exists());
         assert!(!dir.join("unfinished.part").exists());
         fs::remove_dir_all(dir).unwrap();

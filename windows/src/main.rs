@@ -165,7 +165,14 @@ fn main() {
                         "open"
                     },
                 )
-                .replace("__JS__", include_str!("gallery.js")),
+                .replace(
+                    "__JS__",
+                    concat!(
+                        include_str!("controls.js"),
+                        "\n",
+                        include_str!("gallery.js")
+                    ),
+                ),
         )
         .build(&window)
         .unwrap();
@@ -282,6 +289,40 @@ fn main() {
                     "folder" => {
                         let _ = Command::new("explorer.exe").arg(&folder).spawn();
                     }
+                    "saveMaster" => {
+                        if let [key, name] = ids.as_slice() {
+                            if let Some(file) = library::master_path(&cache, key) {
+                                let (name, dir, proxy) =
+                                    (name.to_string(), folder.clone(), proxy.clone());
+                                let id = key.split_once('.').unwrap().0.to_string();
+                                thread::spawn(move || {
+                                    let saved = fs::File::open(file).and_then(|mut src| {
+                                        let len = src.metadata()?.len();
+                                        library::save(&dir, &name, &mut src, len)
+                                    });
+                                    match saved {
+                                        Ok(path) => send(
+                                            &proxy,
+                                            json!({"saved":id,"name":path.file_name().unwrap().to_string_lossy()}),
+                                        ),
+                                        Err(_) => send(
+                                            &proxy,
+                                            json!({"notice":"Could not save the cached original."}),
+                                        ),
+                                    }
+                                });
+                            }
+                        }
+                    }
+                    "openMaster" => {
+                        if let Some(file) =
+                            ids.first().and_then(|id| library::master_path(&cache, id))
+                        {
+                            if file.is_file() {
+                                let _ = Command::new("explorer.exe").arg(file).spawn();
+                            }
+                        }
+                    }
                     "open" => {
                         if let Some(path) = paths().first() {
                             let _ = Command::new("explorer.exe").arg(path).spawn();
@@ -316,8 +357,14 @@ fn main() {
                             queue.extend(ids.into_iter().map(|id| json!({"op":"thumb","id":id})));
                         }
                     }
-                    "thumb" | "preview" | "movie" | "original" | "refresh" => {
+                    "master" | "thumb" | "preview" | "movie" | "original" | "refresh" => {
                         if let Some(s) = session.as_ref().filter(|_| paired) {
+                            if v["op"] == "master" {
+                                s.pending
+                                    .lock()
+                                    .unwrap()
+                                    .retain(|job| job["op"] != "master");
+                            }
                             if v["op"] == "refresh" {
                                 s.pending.lock().unwrap().retain(|a| a["op"] != "thumb");
                                 s.queue(json!({"op":"refresh"}));

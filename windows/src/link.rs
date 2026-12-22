@@ -262,7 +262,7 @@ async fn handle(
             emit(json!({"album":album}));
         }
         "albumsDone" => emit(json!({"albumsDone":true})),
-        "ready" => emit(json!({"ready":true})),
+        "ready" => emit(json!({"ready":true,"masters":id=="master"})),
         "bye" => {
             emit(json!({"offline":true}));
             s.stop.graceful_shutdown(Some(Duration::from_secs(1)));
@@ -312,7 +312,7 @@ async fn handle(
                 .map_err(|_| S::INTERNAL_SERVER_ERROR)?;
             emit(json!({"image":id,"mode":op}));
         }
-        "original" | "movie" => {
+        "original" | "movie" | "master" => {
             let name = headers
                 .get("x-name")
                 .and_then(|v| STANDARD.decode(v.as_bytes()).ok())
@@ -325,12 +325,27 @@ async fn handle(
                 .filter(|n| *n > 0 && *n <= 200_000_000_000)
                 .ok_or(S::BAD_REQUEST)?;
             let movie = op == "movie";
-            let dir = if movie {
+            let master = op == "master";
+            let dir = if movie || master {
                 s.cache.clone()
             } else {
                 s.folder.clone()
             };
-            let name = if movie { format!("clip{id}.mp4") } else { name };
+            let name = if master {
+                let extension = std::path::Path::new(&name)
+                    .extension()
+                    .and_then(|x| x.to_str())
+                    .ok_or(S::BAD_REQUEST)?
+                    .to_ascii_lowercase();
+                let key = format!("{id}.{extension}");
+                library::master_path(&dir, &key).ok_or(S::BAD_REQUEST)?;
+                format!("master{key}")
+            } else if movie {
+                format!("clip{id}.mp4")
+            } else {
+                name
+            };
+            let target_name = name.clone();
             let mut received = 0u64;
             let mut update = std::time::Instant::now();
             let progress = s.clone();
@@ -343,7 +358,7 @@ async fn handle(
                             *progress.last_seen.lock().unwrap() = Some(update);
                             send(
                                 &progress.proxy,
-                                json!({"percent":received*100/len,"movie":movie}),
+                                json!({"percent":received*100/len,"movie":movie,"master":master}),
                             );
                         }
                     })
@@ -354,7 +369,15 @@ async fn handle(
                     .await
                     .map_err(|_| S::INTERNAL_SERVER_ERROR)?
                     .map_err(|_| S::UNPROCESSABLE_ENTITY)?;
-            if movie {
+            if master {
+                let target = s.cache.join(&target_name);
+                if saved != target {
+                    tokio::fs::rename(saved, target)
+                        .await
+                        .map_err(|_| S::INTERNAL_SERVER_ERROR)?;
+                }
+                emit(json!({"image":id,"mode":"master","file":&target_name[6..]}));
+            } else if movie {
                 let target = s.cache.join(format!("clip{id}.mp4"));
                 if target != saved {
                     let _ = tokio::fs::remove_file(saved).await;

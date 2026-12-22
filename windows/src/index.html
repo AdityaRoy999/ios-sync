@@ -23,7 +23,7 @@ __SOLAR__
   <nav aria-label="On this PC">
     <h2>On this PC</h2>
     <button data-tab="3"><i data-icon="inbox-in"></i>Saved<b></b></button>
-    <button id="folder"><i data-icon="folder-open"></i>Open folder</button>
+    <button id="folder" title="Open folder" aria-label="Open folder"><i data-icon="folder-open"></i>Open folder</button>
   </nav>
   <div id="device">
     <i data-icon="i-phone"></i>
@@ -56,6 +56,7 @@ __SOLAR__
           <span class="chevron"><i data-icon="alt-arrow-right"></i></span>
         </button>
         <button id="order" title="Reverse order"><i data-icon="sort-by-time"></i><span>Newest first</span></button>
+        <button id="calendar" class="circle" aria-label="Filter by date" title="Filter by date" popovertarget="dates"><i data-icon="calendar-range"></i></button>
       </div>
       <div class="timeline"><strong id="captureDate"></strong><span id="hint"></span></div>
       <button id="clearCache" hidden>Clear cache</button>
@@ -66,23 +67,37 @@ __SOLAR__
       </div>
     </div>
     <div id="frost" hidden></div><div id="scroll"><div id="grid"></div></div>
+    <div id="rail" hidden>
+      <input id="scrub" type="range" aria-label="Library timeline" aria-orientation="vertical" min="0" max="10000" value="0">
+      <output id="railDate" for="scrub"></output>
+    </div>
     <div id="empty" hidden>
       <i data-icon="inbox-in"></i><h2></h2><p></p>
       <button id="emptyAction" class="glass"></button>
     </div>
   </section>
 </main>
+<div popover="auto" id="dates" role="dialog" aria-label="Filter by date">
+  <div class="monthBar">
+    <button id="monthBack" aria-label="Previous month"><i data-icon="alt-arrow-left"></i></button>
+    <button id="monthTitle" title="Choose month and year"></button>
+    <button id="monthNext" aria-label="Next month"><i data-icon="alt-arrow-right"></i></button>
+  </div>
+  <div id="days"></div>
+  <div id="period" aria-live="polite"></div>
+  <div class="rangeActions"><button id="unfilter">Clear</button><button class="primary" id="applyDates">Apply</button></div>
+</div>
 <div popover="auto" id="albumPanel" role="dialog" aria-label="Choose an album">
   <label class="albumSearch">
     <i data-icon="magnifier"></i>
-    <input id="albumQuery" type="search" role="combobox" aria-label="Search albums" placeholder="Search albums" autocomplete="off" aria-controls="albumList" aria-autocomplete="list" aria-expanded="true">
+    <input id="albumQuery" spellcheck="false" type="search" role="combobox" aria-label="Search albums" placeholder="Search albums" autocomplete="off" aria-controls="albumList" aria-autocomplete="list" aria-expanded="true">
   </label>
   <div id="albumList" role="listbox" aria-label="iPhone albums"></div>
   <p id="noAlbums" role="status" hidden>No matching albums</p>
 </div>
 <dialog id="forget" class="sheet glass">
   <h2>Clear offline library?</h2>
-  <p>This removes the index, albums and cached previews on this PC. Saved originals and your iPhone are unaffected.</p>
+  <p>This removes the index, albums and cached media including viewed originals on this PC. Saved originals and your iPhone are unaffected.</p>
   <button class="glass closeCache">Cancel</button>
   <button class="primary" id="confirmClear">Clear cache</button>
 </dialog>
@@ -93,7 +108,7 @@ __SOLAR__
   <div class="step"><i data-icon="qr-code"></i><div><strong>Scan the pairing code</strong><p>Choose Pair iPhone here. In Luma on your iPhone, tap Scan Windows code.</p></div></div>
   <div class="step"><i data-icon="gallery"></i><div><strong>Allow full access to Photos</strong><p>Allow Local Network access. Keep Luma open for long transfers.</p></div></div>
   <button id="guideAction" class="primary">Pair iPhone</button>
-  <small class="credits">Luma 0.2.1 · Solar icons by 480 Design · CC BY 4.0</small>
+  <small class="credits">Luma 0.4.0 · Solar icons by 480 Design · CC BY 4.0</small>
 </dialog>
 <dialog id="pairing" class="sheet glass" aria-labelledby="pairTitle">
   <button class="close circle" aria-label="Close"><i data-icon="close-circle"></i></button>
@@ -109,7 +124,31 @@ __SOLAR__
     <button id="open" class="glass">Open in Windows</button>
     <button id="download" class="primary">Save original</button>
   </div>
-  <div id="media"></div>
+  <div id="stage">
+    <div id="media"></div>
+    <div id="player" role="group" aria-label="Playback controls" hidden>
+      <div class="seekLine">
+        <span id="elapsed">0:00</span>
+        <input type="range" id="seek" min="0" max="1" step="any" value="0" aria-label="Seek">
+        <span id="duration">0:00</span>
+      </div>
+      <div class="transport">
+        <div class="sound">
+          <button id="mute" aria-label="Mute"><i data-icon="volume-loud"></i></button>
+          <input id="loudness" type="range" min="0" max="1" step=".01" value="1" aria-label="Volume">
+        </div>
+        <div>
+          <button id="rewind" title="Back 10 seconds" aria-label="Back 10 seconds"><i data-icon="rewind-10-seconds-back"></i></button>
+          <button id="playPause" aria-label="Play"><i data-icon="play-bold"></i></button>
+          <button id="forward" title="Forward 10 seconds" aria-label="Forward 10 seconds"><i data-icon="rewind-10-seconds-forward"></i></button>
+        </div>
+        <div>
+          <button id="speed" title="Playback speed"><i data-icon="playback-speed"></i><span>1×</span></button>
+          <button id="expand" aria-label="Full screen"><i data-icon="full-screen"></i></button>
+        </div>
+      </div>
+    </div>
+  </div>
   <button class="circle glass" id="prev" aria-label="Previous item"><i data-icon="alt-arrow-left"></i></button>
   <button class="circle glass" id="next" aria-label="Next item"><i data-icon="alt-arrow-right"></i></button>
 </dialog>
