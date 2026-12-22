@@ -52,6 +52,11 @@ fn drag(files: Vec<PathBuf>) -> windows::core::Result<()> {
     Ok(())
 }
 fn main() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use tao::{
+        platform::windows::{IconExtWindows, WindowBuilderExtWindows},
+        window::Icon,
+    };
     let _ = rustls::crypto::ring::default_provider().install_default();
     let base = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap()).join("Luma");
     let folder = PathBuf::from(std::env::var_os("USERPROFILE").unwrap())
@@ -61,8 +66,11 @@ fn main() {
     fs::create_dir_all(&cache).unwrap();
     fs::create_dir_all(&folder).unwrap();
     let events = EventLoopBuilder::<Action>::with_user_event().build();
+    let icon = Icon::from_resource(1, None).ok();
     let window = WindowBuilder::new()
-        .with_title("Luma   •   iPhone Photos")
+        .with_window_icon(icon.clone())
+        .with_taskbar_icon(icon)
+        .with_title("Luma")
         .with_inner_size(LogicalSize::new(1180., 780.))
         .with_min_inner_size(LogicalSize::new(900., 630.))
         .build(&events)
@@ -79,7 +87,12 @@ fn main() {
                     break;
                 };
                 let path = req.uri().path();
-                let result = if path == "/logo" {
+                let result = if path == "/landscape" {
+                    Ok(wry::http::Response::builder()
+                        .header("Content-Type", "image/jpeg")
+                        .body(include_bytes!("assets/lake.jpg").to_vec())
+                        .unwrap())
+                } else if path == "/logo" {
                     Ok(wry::http::Response::builder()
                         .header("Content-Type", "image/png")
                         .body(include_bytes!("logo.png").to_vec())
@@ -135,6 +148,21 @@ fn main() {
         .with_html(
             include_str!("index.html")
                 .replace("__CSS__", include_str!("style.css"))
+                .replace("__LICENSE__", include_str!("assets/Inter-LICENSE.txt"))
+                .replace(
+                    "__FONT__",
+                    &STANDARD.encode(include_bytes!("assets/inter.woff2")),
+                )
+                .replace("__SOLAR__", include_str!("assets/solar.svg"))
+                .replace("__MOTION__", include_str!("motion.js"))
+                .replace(
+                    "__SIDEBAR__",
+                    if base.join("sidebar-closed").exists() {
+                        "closed"
+                    } else {
+                        "open"
+                    },
+                )
                 .replace("__JS__", include_str!("gallery.js")),
         )
         .build(&window)
@@ -201,6 +229,14 @@ fn main() {
                         .collect::<Vec<_>>()
                 };
                 match v["op"].as_str().unwrap_or_default() {
+                    "sidebar" => {
+                        let flag = base.join("sidebar-closed");
+                        if v["closed"] == true {
+                            let _ = fs::write(flag, b"");
+                        } else {
+                            let _ = fs::remove_file(flag);
+                        }
+                    }
                     "pair" => {
                         if let Some(s) = session.take() {
                             s.stop.shutdown()

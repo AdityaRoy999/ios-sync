@@ -4,6 +4,73 @@ const send = (op, ids = []) =>
   window.ipc.postMessage(JSON.stringify({ op, ids }));
 const src = "http://luma.localhost/";
 const tabs = [...document.querySelectorAll("[data-tab]")];
+const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+const svg = (name) =>
+  '<svg class="icon" aria-hidden="true"><use href="#solar-' +
+  name +
+  '"></use></svg>';
+document
+  .querySelectorAll("[data-icon]")
+  .forEach((el) => (el.outerHTML = svg(el.dataset.icon)));
+let oldest = false;
+let collapsed = document.body.dataset.sidebar === "closed";
+function syncSidebar() {
+  const label = collapsed ? "Show sidebar" : "Hide sidebar";
+  $("toggle").title = label + " (Ctrl+B)";
+  $("toggle").setAttribute("aria-label", label);
+  $("toggle").setAttribute("aria-expanded", String(!collapsed));
+  $("sidebar").inert = collapsed;
+}
+syncSidebar();
+// Sample D3 Motion's soft spring once for compositor-driven Web Animations.
+function sheetMotion(el, from, duration, opacity = 1) {
+  el.getAnimations().forEach((a) => a.cancel());
+  if (reduced.matches) return;
+  const spring = createSpring(0, "soft");
+  spring.setTarget(1);
+  const frames = [];
+  for (let j = 0; j <= 42; j++) {
+    const p = j === 42 ? 1 : Math.min(1, spring.value);
+    frames.push({ transform: from(p), opacity: opacity + (1 - opacity) * p });
+    spring.step(1 / 120);
+  }
+  el.animate(frames, { duration });
+}
+function present(dialog) {
+  dialog.showModal();
+  sheetMotion(
+    dialog,
+    (p) =>
+      "translateY(" + (1 - p) * 8 + "px) scale(" + (0.975 + p * 0.025) + ")",
+    245,
+    0.55,
+  );
+}
+$("toggle").onclick = () => {
+  const side = $("sidebar");
+  const left = $("toggle").getBoundingClientRect().left,
+    edge = side.getBoundingClientRect().left;
+  collapsed = !collapsed;
+  document.body.dataset.sidebar = collapsed ? "closed" : "open";
+  syncSidebar();
+  side.getAnimations().forEach((a) => a.cancel());
+  $("toggle")
+    .getAnimations()
+    .forEach((a) => a.cancel());
+  const dx = left - $("toggle").getBoundingClientRect().left;
+  const start = edge - 14,
+    end = collapsed ? -side.offsetWidth - 16 : 0;
+  sheetMotion(
+    side,
+    (p) => "translateX(" + (start + (end - start) * p) + "px)",
+    285,
+  );
+  for (const el of [$("toggle"), $("title").parentNode, $("welcome")])
+    if (!el.hidden)
+      sheetMotion(el, (p) => "translateX(" + (1 - p) * dx + "px)", 285);
+  paint(true);
+  window.ipc.postMessage(JSON.stringify({ op: "sidebar", closed: collapsed }));
+};
 let tab = 0,
   online = false,
   ready = false,
@@ -171,8 +238,20 @@ function render() {
       ? "Connected"
       : "Indexing…"
     : "Disconnected";
-  $("linkBtn").textContent = online ? "Disconnect" : "Pair iPhone";
+  const action = online ? "Disconnect" : "Pair iPhone";
+  $("linkBtn").title = action;
+  $("linkBtn").setAttribute("aria-label", action);
+  $("linkBtn").innerHTML = svg(online ? "power" : "add-circle");
   $("welcome").hidden = online || saved();
+  document.body.classList.toggle("scenic", !$("welcome").hidden);
+  $("info").hidden = !$("welcome").hidden;
+  $("help").hidden = online;
+  $("instruction").textContent =
+    [
+      "Browse photos and videos over Wi‑Fi. Save full-quality originals to this PC.",
+      "Browse your iPhone photos over Wi‑Fi and save originals to this PC.",
+      "Watch your iPhone videos over Wi‑Fi and save the originals to this PC.",
+    ][tab] || "";
   $("tools").hidden = $("library").hidden = !$("welcome").hidden;
   $("hint").textContent = saved()
     ? "Drag files to Explorer"
@@ -183,13 +262,39 @@ function render() {
       (tab === 0 || saved() || x.video === (tab === 2)) &&
       x.name.toLowerCase().includes(q),
   );
-  $("empty").textContent = items.length
-    ? ""
-    : q
-      ? "No matching files."
+  if (oldest) items.reverse();
+  const empty = $("empty");
+  empty.hidden = !!items.length;
+  $("bar").hidden = !items.length;
+  $("select").hidden = !items.length;
+  $("tools").hidden = !$("welcome").hidden || (!items.length && !q && saved());
+  if (!items.length) {
+    empty.querySelector(".icon").outerHTML = svg(
+      q ? "magnifier" : saved() ? "inbox-in" : "gallery",
+    );
+    empty.querySelector("h2").textContent = q
+      ? "No results"
       : saved()
-        ? "Save originals from your iPhone to see them here."
-        : "No items in this view.";
+        ? "No saved items"
+        : ready
+          ? "No items yet"
+          : "Reading your library…";
+    empty.querySelector("p").textContent = q
+      ? "Try a different filename."
+      : saved()
+        ? "Photos and videos you save from your iPhone will appear here."
+        : ready
+          ? "Refresh after adding photos or videos on your iPhone."
+          : "Keep Luma open on your iPhone.";
+    $("emptyAction").textContent = q
+      ? "Clear search"
+      : saved()
+        ? online
+          ? "View library"
+          : "Pair iPhone"
+        : "Refresh";
+    $("emptyAction").hidden = !saved() && !ready && !q;
+  }
   updateSelection();
   paint(true);
 }
@@ -199,6 +304,8 @@ function updateSelection() {
     : plural(items.length);
   $("save").textContent = saved() ? "Export" : "Save originals";
   $("save").disabled = !selected.size || (!saved() && !ready);
+  $("save").hidden = !selected.size;
+  $("grid").classList.toggle("selecting", !!selected.size);
   $("select").textContent = selected.size ? "Clear" : "Select all";
   $("select").disabled = !items.length;
   for (let el of $("grid").children) {
@@ -253,7 +360,7 @@ function paint(reset = false) {
     sc = $("scroll"),
     w = grid.clientWidth;
   let cols = Math.max(1, Math.floor(w / Number($("scale").value))),
-    step = (w + 7) / cols;
+    step = (w + 3) / cols;
   grid.style.height = Math.ceil(items.length / cols) * step + "px";
   const start = Math.max(0, Math.floor(sc.scrollTop / step) - 1) * cols;
   const end = Math.min(
@@ -293,8 +400,8 @@ function paint(reset = false) {
     Object.assign(el.style, {
       left: (i % cols) * step + "px",
       top: Math.floor(i / cols) * step + "px",
-      width: step - 7 + "px",
-      height: step - 7 + "px",
+      width: step - 3 + "px",
+      height: step - 3 + "px",
     });
     let placeholder = document.createElement("small"),
       mark = document.createElement("button");
@@ -311,14 +418,16 @@ function paint(reset = false) {
     el.append(caption);
     if (x.video || x.live) {
       let badge = document.createElement("span");
-      badge.textContent = x.live
-        ? "◎ LIVE"
-        : "▶ " +
-          (x.duration
+      badge.innerHTML = svg(x.live ? "record-circle" : "play");
+      badge.append(
+        x.live
+          ? "LIVE"
+          : x.duration
             ? Math.floor(x.duration / 60) +
               ":" +
               String(x.duration % 60).padStart(2, "0")
-            : "Video");
+            : "Video",
+      );
       el.append(badge);
     }
     if (!saved() && downloaded.has(id)) el.title += " · Saved on PC";
@@ -378,7 +487,7 @@ function show(i) {
   position = i;
   const x = items[i],
     box = $("media");
-  if (!$("viewer").open) $("viewer").showModal();
+  if (!$("viewer").open) present($("viewer"));
   $("filename").textContent = x.name;
   $("meta").textContent =
     date(x) +
@@ -428,6 +537,16 @@ $("next").onclick = () => show(position + 1);
 $("download").onclick = () => getFiles([items[position].id]);
 $("open").onclick = () => send("open", [items[position].id]);
 document.onkeydown = (e) => {
+  if ($("guide").open) return;
+  if (
+    e.ctrlKey &&
+    e.key.toLowerCase() === "b" &&
+    !document.querySelector("dialog[open]")
+  ) {
+    e.preventDefault();
+    $("toggle").click();
+    return;
+  }
   if ($("viewer").open) {
     if (e.key === "ArrowRight") show(position + 1);
     if (e.key === "ArrowLeft") show(position - 1);
@@ -472,7 +591,7 @@ $("linkBtn").onclick = $("pair").onclick = () => {
   }
   $("qr").textContent = "Starting local connection…";
   $("address").textContent = "";
-  $("pairing").showModal();
+  present($("pairing"));
   send("pair");
 };
 $("pairing").onclose = () => {
@@ -481,28 +600,36 @@ $("pairing").onclose = () => {
 document
   .querySelectorAll(".close")
   .forEach((b) => (b.onclick = () => b.closest("dialog").close()));
-for (let i = 0; i < 96; i++) {
-  let x = 755 + i * 1.6,
-    y = 294 - (x - 755) * 0.64 + Math.sin(i * 0.2) * 6,
-    h = (10 + Math.sin(i * 123) * 7) * (1 + i / 40);
-  $("trees").insertAdjacentHTML(
-    "beforeend",
-    '<path d="M' +
-      x +
-      " " +
-      y +
-      "l" +
-      -h * 0.19 +
-      " 0 " +
-      h * 0.19 +
-      " " +
-      -h +
-      " " +
-      h * 0.19 +
-      " " +
-      h +
-      'Z"/>',
-  );
+
+$("help").onclick = () => present($("guide"));
+$("guideAction").onclick = () => {
+  $("guide").close();
+  $("pair").click();
+};
+$("emptyAction").onclick = () => {
+  if ($("search").value) {
+    $("search").value = "";
+    $("search").oninput();
+  } else if (saved()) online ? switchTab(0) : $("pair").click();
+  else $("refresh").click();
+};
+$("order").onclick = () => {
+  oldest = !oldest;
+  $("order").querySelector("span").textContent = oldest
+    ? "Oldest first"
+    : "Newest first";
+  anchor = null;
+  $("scroll").scrollTop = 0;
+  render();
+};
+for (const [id, amount] of [
+  ["smaller", -24],
+  ["larger", 24],
+]) {
+  $(id).onclick = () => {
+    $("scale").value = Number($("scale").value) + amount;
+    paint(true);
+  };
 }
 render();
 send("scan");

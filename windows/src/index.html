@@ -1,51 +1,97 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="color-scheme" content="dark">
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="color-scheme" content="dark">
+<title>Luma</title>
+<!-- Inter font license
+__LICENSE__
+-->
 <style>__CSS__</style>
-<body>
-<aside>
-<div class="brand"><img src="http://luma.localhost/logo" width="36">Luma</div>
-<label>IPHONE</label>
-<nav><button data-tab="0"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>Library<b></b></button><button data-tab="1"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75"><rect x="2.5" y="3.5" width="19" height="17" rx="3"/><circle cx="8" cy="9" r="1.6"/><path d="m5 20 9-9 7 7"/></svg>Photos<b></b></button><button data-tab="2"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="m16 10 6-4v12l-6-4"/></svg>Videos<b></b></button></nav>
-<label>ON THIS PC</label>
-<nav><button data-tab="3"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75"><path d="M12 3v12m-5-5 5 5 5-5M3 15v3a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3v-3"/></svg>Saved<b></b></button><button id="folder"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75"><path d="M3 19V6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v2M3 19l3-8h16l-3 9H4z"/></svg>Open folder</button></nav>
-<div style="flex:1"></div>
-<div id="device"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75"><rect x="5.5" y="2" width="13" height="20" rx="3"/><path d="M10 18.5h4M10 5h4"/></svg><div><strong>iPhone</strong><small id="state">Disconnected</small></div></div>
-<button id="linkBtn">Pair iPhone</button>
+</head>
+<body class="scenic" data-sidebar="__SIDEBAR__">
+__SOLAR__
+<div class="landscape"></div>
+<aside id="sidebar" class="glass">
+  <div class="brand"><img src="http://luma.localhost/logo" alt="" width="32">Luma</div>
+  <nav aria-label="iPhone">
+    <h2>iPhone</h2>
+    <button data-tab="0"><i data-icon="album"></i>Library<b></b></button>
+    <button data-tab="1"><i data-icon="gallery"></i>Photos<b></b></button>
+    <button data-tab="2"><i data-icon="clapperboard-play"></i>Videos<b></b></button>
+  </nav>
+  <nav aria-label="On this PC">
+    <h2>On this PC</h2>
+    <button data-tab="3"><i data-icon="inbox-in"></i>Saved<b></b></button>
+    <button id="folder"><i data-icon="folder-open"></i>Open folder</button>
+  </nav>
+  <div id="device">
+    <i data-icon="i-phone"></i>
+    <div><strong>iPhone</strong><small id="state">Disconnected</small></div>
+    <button id="linkBtn" class="circle" aria-label="Pair iPhone" title="Pair iPhone"><i data-icon="add-circle"></i></button>
+  </div>
 </aside>
 <main>
-<header><h1 id="title">Library</h1><div id="tools" hidden><div class="searchbox"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75"><circle cx="10" cy="10" r="6.8"/><path d="m15.5 15.5 5 5"/></svg><input aria-label="Search filenames" type="search" id="search" placeholder="Search filenames"></div><button id="refresh" title="Refresh"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75"><path d="M20 10a8 8 0 1 0-.6 6M20 4v6h-6"/></svg></button><button id="select">Select all</button><button class="accent" id="save" disabled>Save originals</button></div></header>
-<section id="welcome">
-<div class="scene">
-<div class="print" aria-hidden="true"><svg viewBox="470 0 430 330" preserveAspectRatio="xMidYMid slice" width="100%" height="100%">
-<defs>
-<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#244768"/><stop offset=".49" stop-color="#53aaa8"/><stop offset=".78" stop-color="#ffc98e"/><stop offset="1" stop-color="#d07d78"/></linearGradient>
-
-<radialGradient id="sun"><stop stop-color="#ffdc9b" stop-opacity=".85"/><stop offset="1" stop-color="#ffca87" stop-opacity="0"/></radialGradient>
-<g id="view">
-<path fill="url(#sky)" d="M0 0h900v330H0z"/>
-<circle cx="683" cy="142" r="164" fill="url(#sun)"/><circle cx="683" cy="142" r="47" fill="#fff1c2"/>
-<path fill="#658e92" d="M0 165L400 180 520 118 550 144 570 139 638 183 683 170 735 190 836 101 900 90V330H0"/>
-<path fill="#326776" d="M0 120L370 138 496 92 512 113 553 128 624 202 700 232 900 127V330H0"/>
-<path fill="#174854" d="M0 86L444 132 535 186 580 196 700 252 830 212 900 198V330H0"/>
-<path fill="#559297" d="M380 233H900V330H380Z"/>
-<path fill="#ffd390" opacity=".74" d="M645 235h82l-53 4 74 3-123 6 84 3-62 4 95 5-140 10 113-15-99-4 62-8-40-3z"/>
-<path fill="#133544" d="M900 112L842 166 795 179 735 226 708 238H900Z"/>
-<path fill="#0d2634" d="M0 226L470 176 553 216 610 261 678 281 395 311H0M900 194L839 232 812 243 771 282 640 330H900Z"/>
-<path fill="#0b1c26" d="M0 252L400 207 666 330H0M900 241L806 307 756 330H900Z"/>
-<g fill="#102938" id="trees"></g>
-</g>
-</defs><use href="#view"/>
-</svg></div>
-<div class="hero"><div class="eyebrow"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75"><path d="M2 8a15 15 0 0 1 20 0M5 12a11 11 0 0 1 14 0M9 16a5 5 0 0 1 6 0M12 20h.01"/></svg> Local Wi-Fi</div><h2>Your photos,<br>on your PC.</h2><p>Browse your iPhone library and save<br>full-quality originals over Wi-Fi.</p><button class="accent" id="pair"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3m13 5h3a2 2 0 0 0 2-2v-3M5 12h14"/></svg> Pair iPhone</button></div>
-</div>
-<div id="instructions"><h3>How to connect</h3>
-<div class="steps"><div><em>1</em><strong>Use the same Wi-Fi</strong><p>Join one private network on both devices.</p></div><div><em>2</em><strong>Scan the code</strong><p>Use Luma on your iPhone to scan the QR code on this PC.</p></div><div><em>3</em><strong>Allow full access</strong><p>Allow access to Photos and keep Luma open on your iPhone.</p></div></div></div>
-</section>
-<section id="library" hidden>
-<div class="row"><span id="info"></span><span id="hint"></span><input id="scale" type="range" min="105" max="300" value="174" aria-label="Thumbnail size"></div>
-<div id="scroll"><div id="grid"></div><div id="empty"></div></div>
-</section>
+  <header>
+    <button id="toggle" class="circle glass" aria-controls="sidebar" aria-expanded="true" aria-label="Hide sidebar" title="Hide sidebar (Ctrl+B)"><i data-icon="panel-left"></i></button>
+    <div class="heading"><h1 id="title">Library</h1><span id="info"></span></div>
+    <div id="tools" hidden>
+      <div class="searchbox glass"><i data-icon="magnifier"></i><input type="search" id="search" placeholder="Search" aria-label="Search filenames"></div>
+      <button class="circle glass" id="refresh" aria-label="Refresh" title="Refresh"><i data-icon="refresh"></i></button>
+      <button class="glass" id="select">Select all</button>
+      <button class="primary" id="save" hidden>Save originals</button>
+    </div>
+    <button id="help" class="circle glass" aria-label="Connection help" title="Connection help"><i data-icon="question-circle"></i></button>
+  </header>
+  <section id="welcome">
+    <h2 id="prompt">Connect your iPhone</h2>
+    <p id="instruction">Browse your photos and videos over Wi-Fi and save full-quality originals to this PC.</p>
+    <button class="primary" id="pair"><i data-icon="qr-code"></i>Pair iPhone</button>
+  </section>
+  <section id="library" hidden>
+    <div class="bar" id="bar">
+      <button id="order" title="Reverse order"><i data-icon="sort-by-time"></i><span>Newest first</span></button>
+      <div id="hint"></div>
+      <div class="zoom">
+        <button id="smaller" aria-label="Smaller thumbnails"><i data-icon="magnifier-zoom-out"></i></button>
+        <input id="scale" type="range" min="105" max="300" value="168" aria-label="Thumbnail size">
+        <button id="larger" aria-label="Larger thumbnails"><i data-icon="magnifier-zoom-in"></i></button>
+      </div>
+    </div>
+    <div id="scroll"><div id="grid"></div></div>
+    <div id="empty" hidden>
+      <i data-icon="inbox-in"></i><h2></h2><p></p>
+      <button id="emptyAction" class="glass"></button>
+    </div>
+  </section>
 </main>
-<dialog id="pairing"><button class="close" aria-label="Close">×</button><h3>Pair your iPhone</h3><p>Open Luma on your iPhone and tap<br><strong>Scan Windows code</strong>.</p><div id="qr">Starting local connection…</div><p id="address"></p><small>Only scan this code from your own phone.<br>Allow Luma on private networks if Windows asks.</small></dialog>
-<dialog id="viewer"><div class="row"><strong id="filename"></strong><div style="flex:1"></div><button id="open">Open in Windows</button><button id="download" class="accent">Save original</button><button class="close" aria-label="Close">×</button></div><div id="media"></div><button id="prev" aria-label="Previous item">‹</button><button id="next" aria-label="Next item">›</button><p id="meta"></p></dialog>
-<div id="drop" hidden>Drop to send to iPhone</div><div id="toast" role="status" hidden></div>
-<script>__JS__</script></body></html>
+<dialog id="guide" class="sheet glass" aria-labelledby="how">
+  <button class="close circle" aria-label="Close"><i data-icon="close-circle"></i></button>
+  <h2 id="how">Connect to Luma</h2>
+  <div class="step"><i data-icon="wi-fi-router"></i><div><strong>Join the same Wi-Fi</strong><p>Use a private network on both devices. Allow Luma on private networks if Windows asks.</p></div></div>
+  <div class="step"><i data-icon="qr-code"></i><div><strong>Scan the pairing code</strong><p>Choose Pair iPhone here. In Luma on your iPhone, tap Scan Windows code.</p></div></div>
+  <div class="step"><i data-icon="gallery"></i><div><strong>Allow full access to Photos</strong><p>Allow Local Network access and keep Luma open on your iPhone while browsing.</p></div></div>
+  <button id="guideAction" class="primary">Pair iPhone</button>
+  <small class="credits">Luma 0.2.0 · Solar icons by 480 Design · CC BY 4.0</small>
+</dialog>
+<dialog id="pairing" class="sheet glass" aria-labelledby="pairTitle">
+  <button class="close circle" aria-label="Close"><i data-icon="close-circle"></i></button>
+  <h2 id="pairTitle">Pair your iPhone</h2>
+  <p>In Luma on your iPhone, tap <strong>Scan Windows code</strong> and point your camera here.</p>
+  <div id="qr">Preparing code…</div><div id="address"></div>
+  <small>Use the same Wi-Fi on both devices. Keep this code private.</small>
+</dialog>
+<dialog id="viewer" aria-label="Media preview">
+  <div class="viewerTop">
+    <button class="close circle glass" aria-label="Close preview"><i data-icon="arrow-left"></i></button>
+    <div class="heading"><strong id="filename"></strong><small id="meta"></small></div>
+    <button id="open" class="glass">Open in Windows</button>
+    <button id="download" class="primary">Save original</button>
+  </div>
+  <div id="media"></div>
+  <button class="circle glass" id="prev" aria-label="Previous item"><i data-icon="alt-arrow-left"></i></button>
+  <button class="circle glass" id="next" aria-label="Next item"><i data-icon="alt-arrow-right"></i></button>
+</dialog>
+<div id="drop" hidden><i data-icon="smartphone"></i>Drop to send to iPhone</div>
+<div id="toast" role="status" class="glass" hidden></div>
+<script>__MOTION__</script><script>__JS__</script>
+</body></html>

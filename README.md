@@ -14,6 +14,8 @@ https://raw.githubusercontent.com/AdityaRoy999/ios-sync/main/source.json
 
 ## Browse and transfer
 
+Use the sidebar button or **Ctrl+B** to hide and restore navigation. Luma remembers this setting on the PC. Use the magnifiers to change thumbnail size and **Newest first** to reverse the order. Click the question mark on the disconnected screen for pairing instructions.
+
 - **Browse** — the iPhone sends an index in capture order. Windows requests thumbnails for visible rows. Click a tile to preview. Arrow keys change items. A video preview is prepared on the phone and downloaded before playback. Long clips can take time. Use Refresh after changing the library.
 - **Save originals** — use the circular checkmarks, Ctrl-click, Shift-click or Select all. Click Save originals or drag to Saved. The destination is `%USERPROFILE%\Pictures\Luma`. Duplicate names receive numbered suffixes. A Live Photo can produce a still and a separate video. The original camera resource may look different from the current Photos edit.
 - **From iPhone** — tap Select & send in the paired companion. This uses the native Photos picker and reads selected resources from PhotoKit.
@@ -31,4 +33,11 @@ The QR code contains a random session path and a SHA-256 fingerprint for a tempo
 - On Windows with Rust stable MSVC and the Windows SDK, run `cargo test --release --locked` and `cargo build --release --locked` inside `windows`.
 - In `phone`, use Node 24 and `npm ci`, then `npm run typecheck`. A custom iOS build is required because Expo Go does not contain LumaBridge. On a Mac run `npx expo run:ios --device` with a suitable signing team.
 - The macOS workflow builds an unsigned arm64 Release app, packages the IPA, then publishes a GitHub release and updates `source.json` on main. Version, bundle identifier, privacy permissions and minimum OS come from the built app. The last 20 versions are retained in the feed. Only phone, workflow and generator changes trigger a new iOS version. A manual Actions run also produces a version.
+
+## Windows design credits
+
+- [Solar icons by 480 Design](https://www.figma.com/community/file/1166831539721848736) via Iconify, adapted into SVG symbols under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- [Inter](https://github.com/rsms/inter) under the [SIL Open Font License](windows/src/assets/Inter-LICENSE.txt).
+- [Lake landscape](https://images.unsplash.com/photo-1470770841072-f978cf4d019e) under the [Unsplash License](https://unsplash.com/license). The disconnected view uses this bundled image offline.
+- Sidebar and dialog transitions use the D3 Motion Pro spring solver.
 
