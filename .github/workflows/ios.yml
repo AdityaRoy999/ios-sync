@@ -52,13 +52,16 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          app=$(find "$RUNNER_TEMP/build/Build/Products/Release-iphoneos" -maxdepth 1 -name "*.app" -print -quit)
+          test -n "$app"
           mkdir Payload
-          ditto "$RUNNER_TEMP/build/Build/Products/Release-iphoneos/Luma.app" Payload/Luma.app
+          ditto "$app" Payload/Luma.app
           test -s Payload/Luma.app/main.jsbundle
           ditto -c -k --keepParent Payload Luma.ipa
           unzip -tq Luma.ipa
           git restore phone
-          git pull --ff-only origin main
+          git fetch origin main
+          git merge --ff-only FETCH_HEAD
           python3 scripts/source.py
           tag="ios-1.0.$GITHUB_RUN_NUMBER"
           gh release create "$tag" Luma.ipa --target "$GITHUB_SHA" --title "Luma for iPhone 1.0.$GITHUB_RUN_NUMBER" --notes "Unsigned iPhone build for SideStore. Pair only with your own PC." || gh release upload "$tag" Luma.ipa --clobber
@@ -67,3 +70,4 @@ jobs:
           git add source.json
           git commit -m "Update SideStore feed for $tag"
           git push origin HEAD:main
+

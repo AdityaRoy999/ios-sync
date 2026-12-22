@@ -1,5 +1,5 @@
 Pod::Spec.new do |s|
- s.name = 'Luma'
+ s.name = 'LumaPhotoBridge'
  s.version = '1.0.0'
  s.summary = 'Local photo library bridge'
  s.description = 'PhotoKit and paired transfers for Luma'
@@ -14,3 +14,4 @@ Pod::Spec.new do |s|
  s.swift_version = '5.9'
  s.frameworks = 'Photos', 'PhotosUI', 'Security', 'CryptoKit'
 end
+
