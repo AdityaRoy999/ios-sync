@@ -159,7 +159,12 @@ function switchTab(i) {
 }
 function render() {
   counts();
-  tabs.forEach((b, i) => b.classList.toggle("active", tab === i));
+  tabs.forEach((b, i) => {
+    b.classList.toggle("active", tab === i);
+    if (tab === i) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  });
+  $("device").classList.toggle("connected", online);
   $("title").textContent = ["Library", "Photos", "Videos", "Saved"][tab];
   $("state").textContent = online
     ? ready
@@ -199,6 +204,7 @@ function updateSelection() {
   for (let el of $("grid").children) {
     let on = selected.has(el.dataset.id);
     el.classList.toggle("selected", on);
+    el.querySelector("button").setAttribute("aria-pressed", String(on));
     el.querySelector("button").textContent = on ? "✓" : "";
   }
 }
@@ -271,6 +277,19 @@ function paint(reset = false) {
     el.dataset.id = id;
     el.className = "tile";
     el.title = x.name + " · " + date(x);
+    el.tabIndex = 0;
+    el.setAttribute("aria-label", el.title);
+    el.onkeydown = (e) => {
+      if (e.target !== el) return;
+      if (e.key === "Enter") {
+        e.preventDefault();
+        show(i);
+      }
+      if (e.key === " ") {
+        e.preventDefault();
+        selectAt(i, e.shiftKey);
+      }
+    };
     Object.assign(el.style, {
       left: (i % cols) * step + "px",
       top: Math.floor(i / cols) * step + "px",
@@ -280,11 +299,16 @@ function paint(reset = false) {
     let placeholder = document.createElement("small"),
       mark = document.createElement("button");
     mark.title = "Select";
+    mark.setAttribute("aria-label", "Select " + x.name);
     mark.onclick = (e) => {
       e.stopPropagation();
       selectAt(i, e.shiftKey);
     };
     el.append(placeholder, mark);
+    const caption = document.createElement("div");
+    caption.className = "caption";
+    caption.textContent = date(x);
+    el.append(caption);
     if (x.video || x.live) {
       let badge = document.createElement("span");
       badge.textContent = x.live
