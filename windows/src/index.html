@@ -51,7 +51,10 @@ __SOLAR__
   <section id="library" hidden>
     <div class="bar" id="bar">
       <div class="filters">
-        <label id="albumPicker"><i data-icon="album"></i><select id="albums" aria-label="iPhone album"><option value="">All albums</option></select></label>
+        <button id="albumPicker" popovertarget="albumPanel" aria-haspopup="dialog" aria-controls="albumPanel" aria-expanded="false">
+          <i data-icon="album"></i><span id="albumName">All albums</span>
+          <span class="chevron"><i data-icon="alt-arrow-right"></i></span>
+        </button>
         <button id="order" title="Reverse order"><i data-icon="sort-by-time"></i><span>Newest first</span></button>
       </div>
       <div class="timeline"><strong id="captureDate"></strong><span id="hint"></span></div>
@@ -69,6 +72,14 @@ __SOLAR__
     </div>
   </section>
 </main>
+<div popover="auto" id="albumPanel" role="dialog" aria-label="Choose an album">
+  <label class="albumSearch">
+    <i data-icon="magnifier"></i>
+    <input id="albumQuery" type="search" role="combobox" aria-label="Search albums" placeholder="Search albums" autocomplete="off" aria-controls="albumList" aria-autocomplete="list" aria-expanded="true">
+  </label>
+  <div id="albumList" role="listbox" aria-label="iPhone albums"></div>
+  <p id="noAlbums" role="status" hidden>No matching albums</p>
+</div>
 <dialog id="forget" class="sheet glass">
   <h2>Clear offline library?</h2>
   <p>This removes the index, albums and cached previews on this PC. Saved originals and your iPhone are unaffected.</p>

@@ -146,15 +146,15 @@ function addAlbum(album) {
   if (!item) {
     item = { name: album.name, ids: new Set() };
     albums.set(album.key, item);
-    $("albums").add(new Option(album.name, album.key));
   }
   for (const id of album.ids) item.ids.add(id);
   $("albumPicker").hidden = saved();
+  if (albumPanel.matches(":popover-open")) refreshAlbumList();
 }
 function resetAlbums() {
   albums.clear();
-  $("albums").length = 1;
-  $("albums").value = "";
+  albumPanel.hidePopover();
+  setAlbum("");
 }
 function snapshot() {
   const data = {
@@ -321,7 +321,7 @@ function receive(v) {
   if (v.album && online) addAlbum(v.album);
   if (v.albumsDone) {
     snapshot();
-    if ($("albums").value) render();
+    if (albumKey) render();
   }
   if (v.local) {
     const active = saved() && $("viewer").open ? items[position]?.id : null;
@@ -405,7 +405,7 @@ function counts() {
 function switchTab(i) {
   const change = tab !== i;
   tab = i;
-  $("albums").value = "";
+  setAlbum("");
   selected.clear();
   anchor = null;
   $("search").value = "";
@@ -458,7 +458,7 @@ function render() {
     ][tab] || "";
   $("tools").hidden = $("library").hidden = !$("welcome").hidden;
 
-  const album = saved() ? null : albums.get($("albums").value);
+  const album = saved() ? null : albums.get(albumKey);
   const q = $("search").value.toLowerCase();
   items = (saved() ? local : remote).filter(
     (x) =>
@@ -469,7 +469,7 @@ function render() {
   if (oldest) items.reverse();
   const empty = $("empty");
   empty.hidden = !!items.length;
-  $("bar").hidden = !items.length && !album;
+  $("bar").hidden = !items.length && !album && (saved() || !albums.size);
   $("frost").hidden = !items.length;
   $("select").hidden = !items.length;
   $("tools").hidden = !$("welcome").hidden || (!items.length && !q && saved());
@@ -866,7 +866,7 @@ $("next").onclick = () => show(position + 1);
 $("download").onclick = () => getFiles([items[position].id]);
 $("open").onclick = () => send("open", [items[position].id]);
 document.onkeydown = (e) => {
-  if ($("guide").open) return;
+  if ($("guide").open || albumPanel.matches(":popover-open")) return;
   if (
     e.ctrlKey &&
     e.key.toLowerCase() === "b" &&
@@ -975,17 +975,165 @@ for (const [id, amount] of [
     resizeGrid();
   };
 }
-$("albums").onchange = () => {
+const albumPanel = $("albumPanel");
+const albumQuery = $("albumQuery");
+const albumList = $("albumList");
+let albumKey = "",
+  activeOption = -1,
+  albumFrame;
+
+function setAlbum(key) {
+  albumKey = key;
+  const name = albums.get(key)?.name ?? "All albums";
+  $("albumName").textContent = name;
+  $("albumPicker").title = name;
+}
+
+function chooseAlbum(key) {
+  albumPanel.hidePopover();
+  $("albumPicker").focus({ preventScroll: true });
+  if (key === albumKey) return;
+  setAlbum(key);
   selected.clear();
   anchor = null;
   $("scroll").scrollTop = 0;
   render();
-};
+}
 $("clearCache").onclick = () => present($("forget"));
 document.querySelector(".closeCache").onclick = () => $("forget").close();
 $("confirmClear").onclick = () => {
   $("forget").close();
   send("forget");
+};
+function positionAlbums() {
+  const rect = $("albumPicker").getBoundingClientRect();
+  albumPanel.style.left =
+    Math.max(
+      12,
+      Math.min(rect.left, innerWidth - albumPanel.offsetWidth - 12),
+    ) + "px";
+  albumPanel.style.top = rect.bottom + 8 + "px";
+  albumPanel.style.maxHeight = innerHeight - rect.bottom - 22 + "px";
+}
+
+function focusAlbum(index, scroll = true) {
+  const rows = albumList.children;
+  rows[activeOption]?.classList.remove("cursor");
+  activeOption = Math.min(rows.length - 1, Math.max(0, index));
+  const row = rows[activeOption];
+  if (!row) {
+    albumQuery.removeAttribute("aria-activedescendant");
+    return;
+  }
+  row.classList.add("cursor");
+  albumQuery.setAttribute("aria-activedescendant", row.id);
+  if (scroll) row.scrollIntoView({ block: "nearest" });
+}
+
+function renderAlbums(preferred) {
+  const query = albumQuery.value.trim().toLocaleLowerCase();
+  const fragment = document.createDocumentFragment();
+  let index = 0,
+    target = 0;
+  for (const [key, album] of [["", null], ...albums]) {
+    const name = album?.name ?? "All albums";
+    if (!name.toLocaleLowerCase().includes(query)) continue;
+    const row = document.createElement("div");
+    row.setAttribute("role", "option");
+    row.setAttribute("aria-selected", String(key === albumKey));
+    row.dataset.key = key;
+    row.dataset.index = index;
+    row.id = "albumOption" + index;
+    row.title = name;
+    if (key === preferred) target = index;
+    index++;
+    row.innerHTML =
+      '<span class="cover">' +
+      svg(album ? "gallery" : "album") +
+      '</span><span class="albumTitle" dir="auto"></span><span class="albumCount"></span><span class="tick" aria-hidden="true"></span>';
+    row.children[1].textContent = name;
+    row.children[2].textContent = (
+      album ? album.ids.size : remote.length
+    ).toLocaleString();
+    // Use existing local artwork only. Opening the picker never queues phone requests.
+    if (album)
+      for (const id of album.ids) {
+        if (!images.has("thumb" + id)) continue;
+        const img = new Image();
+        img.alt = "";
+        img.loading = "lazy";
+        img.decoding = "async";
+        img.src = mediaUrl("thumb", id);
+        img.onerror = () => img.remove();
+        row.firstChild.append(img);
+        break;
+      }
+    fragment.append(row);
+  }
+  albumList.replaceChildren(fragment);
+  $("noAlbums").hidden = index !== 0;
+  focusAlbum(target);
+}
+
+function refreshAlbumList() {
+  if (albumFrame) return;
+  albumFrame = requestAnimationFrame(() => {
+    albumFrame = 0;
+    if (albumPanel.matches(":popover-open"))
+      renderAlbums(albumList.children[activeOption]?.dataset.key ?? albumKey);
+  });
+}
+
+albumPanel.addEventListener("beforetoggle", (e) => {
+  const open = e.newState === "open";
+  $("albumPicker").setAttribute("aria-expanded", String(open));
+  if (!open) return;
+  albumQuery.value = "";
+  renderAlbums(albumKey);
+  requestAnimationFrame(() => {
+    if (!albumPanel.matches(":popover-open")) return;
+    positionAlbums();
+    focusAlbum(activeOption);
+    albumQuery.focus({ preventScroll: true });
+    sheetMotion(
+      albumPanel,
+      (p) =>
+        "translateY(" + -4 * (1 - p) + "px) scale(" + (0.985 + 0.015 * p) + ")",
+      170,
+      0.4,
+    );
+  });
+});
+window.addEventListener("resize", () => {
+  if (albumPanel.matches(":popover-open")) positionAlbums();
+});
+albumQuery.oninput = () => renderAlbums(null);
+albumQuery.onkeydown = (e) => {
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    focusAlbum(activeOption + (e.key === "ArrowDown" ? 1 : -1));
+  } else if (e.key === "Enter" && !e.isComposing) {
+    e.preventDefault();
+    const row = albumList.children[activeOption];
+    if (row) chooseAlbum(row.dataset.key);
+  } else if (e.key === "Escape") {
+    e.preventDefault();
+    albumPanel.hidePopover();
+    $("albumPicker").focus();
+  } else if (e.key === "Tab") {
+    albumPanel.hidePopover();
+    $("albumPicker").focus();
+  }
+};
+albumList.onpointermove = (e) => {
+  const row = e.target.closest('[role="option"]');
+  if (row && row !== albumList.children[activeOption])
+    focusAlbum(Number(row.dataset.index), false);
+};
+albumList.onmousedown = (e) => e.preventDefault();
+albumList.onclick = (e) => {
+  const row = e.target.closest('[role="option"]');
+  if (row) chooseAlbum(row.dataset.key);
 };
 render();
 send("restore");
