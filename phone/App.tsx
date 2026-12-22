@@ -31,7 +31,7 @@ interface Bridge {
   accept(ok: boolean): Promise<number>;
 }
 const bridge = requireNativeModule<Bridge>("LumaBridge");
-const mint = "#76efd0";
+const mint = "#83efd5";
 const glass = isGlassEffectAPIAvailable() && isLiquidGlassAvailable();
 function Icon({
   name,
@@ -165,8 +165,12 @@ function Screen() {
         <Image style={s.logo} source={require("./icon.png")} />
         <Text style={s.brand}>Luma</Text>
         <View style={{ flex: 1 }} />
-        <Icon name={online ? "wifi" : "lock.shield"} size={17} />
-        <Text style={s.small}>{online ? "Connected" : "Local Wi-Fi"}</Text>
+        <View style={s.status}>
+          <Icon name={online ? "wifi" : "lock.shield"} size={14} />
+          <Text style={s.statusLabel}>
+            {online ? "Connected" : "Local Wi-Fi"}
+          </Text>
+        </View>
       </View>
       <ScrollView contentContainerStyle={s.content}>
         <Text style={s.title}>
@@ -175,7 +179,7 @@ function Screen() {
             : mode === "scan"
               ? "Scan the code"
               : mode === "busy"
-                ? "Reading Photos…"
+                ? "Preparing library…"
                 : "Pair with Windows"}
         </Text>
         <Text style={s.body}>
@@ -185,52 +189,78 @@ function Screen() {
               ? "Point your camera at the QR code in Luma."
               : mode === "busy"
                 ? "Preparing your gallery. Large libraries can take a moment."
-                : "Connect both devices to the same Wi-Fi and open Luma on your PC."}
+                : "Open Luma on your PC and choose Pair iPhone. Use the same Wi-Fi on both devices."}
         </Text>
         <View style={s.stage}>
           {mode === "scan" ? (
-            <CameraView
-              style={StyleSheet.absoluteFill}
-              barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
-              onBarcodeScanned={({ data }) => void connect(data)}
-            />
+            <>
+              <CameraView
+                style={StyleSheet.absoluteFill}
+                barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
+                onBarcodeScanned={({ data }) => void connect(data)}
+              />
+              <View pointerEvents="none" style={s.finder} />
+            </>
           ) : (
             <>
-              {[290, 218, 146].map((d) => (
-                <View
-                  key={d}
-                  style={[s.ring, { height: d, width: d, borderRadius: d / 2 }]}
-                />
-              ))}
+              <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+                {[0, 1, 2, 3, 4].map((i) => (
+                  <View
+                    key={i}
+                    style={[
+                      s.wave,
+                      { bottom: -211 + i * 13, opacity: 1 - i * 0.155 },
+                    ]}
+                  />
+                ))}
+                {[0, 1, 2].map((i) => (
+                  <View
+                    key={i}
+                    style={[
+                      s.wave,
+                      s.topWave,
+                      { top: -231 + i * 14, opacity: 1 - i * 0.22 },
+                    ]}
+                  />
+                ))}
+              </View>
               {mode === "busy" ? (
                 <ActivityIndicator color={mint} size="large" />
               ) : online ? (
                 <>
-                  <Text style={s.number}>{count.toLocaleString()}</Text>
-                  <Text style={s.small}>Photos and videos</Text>
+                  <Text adjustsFontSizeToFit numberOfLines={1} style={s.number}>
+                    {count.toLocaleString()}
+                  </Text>
+                  <Text style={s.caption}>Photos and videos</Text>
                 </>
               ) : (
                 <Surface>
-                  <Icon name="desktopcomputer" size={54} />
+                  <Icon name="iphone" size={34} color="#f2fffb" />
+                  <Icon name="arrow.left.arrow.right" size={21} />
+                  <Icon name="desktopcomputer" size={46} color="#f2fffb" />
                 </Surface>
               )}
             </>
           )}
         </View>
         <View style={s.row}>
-          <Icon name={online ? "desktopcomputer" : "lock.fill"} />
+          <View style={s.badge}>
+            <Icon name={online ? "desktopcomputer" : "lock.fill"} size={19} />
+          </View>
           <View style={{ flex: 1, gap: 4 }}>
             <Text style={s.label}>{online ? host : "Private connection"}</Text>
-            <Text style={s.small}>
+            <Text accessibilityLiveRegion="polite" style={s.small}>
               {online
                 ? status
-                : "Pairing lets this PC browse your accessible library and request originals until you disconnect."}
+                : "Your paired PC can browse Photos and save originals until you disconnect."}
             </Text>
           </View>
         </View>
       </ScrollView>
       {mode !== "busy" && mode !== "scan" && (
         <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ busy: sending, disabled: sending }}
           disabled={sending}
           style={({ pressed }) => [
             s.primary,
@@ -238,10 +268,14 @@ function Screen() {
           ]}
           onPress={online ? select : start}
         >
-          <Icon
-            name={online ? "photo.on.rectangle" : "qrcode.viewfinder"}
-            color="#0b2423"
-          />
+          {sending ? (
+            <ActivityIndicator color="#0b2423" />
+          ) : (
+            <Icon
+              name={online ? "photo.on.rectangle" : "qrcode.viewfinder"}
+              color="#0b2423"
+            />
+          )}
           <Text style={s.button}>
             {online
               ? sending
@@ -252,7 +286,11 @@ function Screen() {
         </Pressable>
       )}
       {mode !== "idle" && (
-        <Pressable style={s.cancel} onPress={stop}>
+        <Pressable
+          accessibilityRole="button"
+          style={({ pressed }) => [s.cancel, { opacity: pressed ? 0.55 : 1 }]}
+          onPress={stop}
+        >
           <Text style={s.label}>{online ? "Disconnect" : "Cancel"}</Text>
         </Pressable>
       )}
@@ -271,7 +309,33 @@ export default function App() {
   );
 }
 const s = StyleSheet.create({
-  app: { flex: 1, backgroundColor: "#0c1318", paddingHorizontal: 24 },
+  app: { flex: 1, backgroundColor: "#0b1018", paddingHorizontal: 22 },
+  status: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    borderRadius: 20,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    backgroundColor: "#142a2d",
+  },
+  statusLabel: { color: mint, fontSize: 13, fontWeight: "600" },
+  badge: {
+    borderRadius: 15,
+    width: 40,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#162930",
+  },
+  caption: { fontSize: 16, fontWeight: "500", color: "#e4f2f8" },
+  finder: {
+    width: 200,
+    height: 200,
+    borderRadius: 28,
+    borderWidth: 2,
+    borderColor: mint,
+  },
   header: {
     flexDirection: "row",
     alignItems: "center",
@@ -285,32 +349,56 @@ const s = StyleSheet.create({
     color: "white",
     letterSpacing: -0.6,
   },
-  content: { flexGrow: 1, gap: 14, paddingVertical: 20 },
+  content: { flexGrow: 1, gap: 12, paddingVertical: 18 },
   title: {
     fontSize: 34,
     fontWeight: "700",
-    letterSpacing: -1.2,
+    letterSpacing: -1.35,
     color: "white",
   },
   body: { color: "#b2bfc6", fontSize: 17, lineHeight: 24 },
   stage: {
     flexGrow: 1,
-    minHeight: 250,
-    maxHeight: 360,
+    minHeight: 226,
+    maxHeight: 350,
     overflow: "hidden",
     borderRadius: 32,
-    backgroundColor: "#10252c",
+    backgroundColor: "#162c41",
+    backgroundImage:
+      "linear-gradient(145deg, #3c497e 0%, #16263c 45%, #114344 100%)",
+    borderColor: "#ffffff18",
+    borderWidth: 1,
     justifyContent: "center",
     alignItems: "center",
     marginVertical: 12,
   },
-  ring: {
+  wave: {
     position: "absolute",
-    borderWidth: 1,
-    borderColor: "#73eccc29",
-    backgroundColor: "#45dabc08",
+    left: "-12%",
+    width: "165%",
+    height: 300,
+    borderRadius: "50%",
+    transform: [{ rotate: "-19deg" }],
+    backgroundImage: "linear-gradient(175deg, #56f4ca60, #46c1ce00 43%)",
+    borderTopWidth: 1,
+    borderColor: "#9cfee665",
   },
-  surface: { borderRadius: 30, padding: 20, overflow: "hidden" },
+  topWave: {
+    left: "-51%",
+    borderTopWidth: 0,
+    borderBottomWidth: 1,
+    borderColor: "#b3ceff45",
+    backgroundImage: "linear-gradient(5deg, #8eacff55, #a9b7ff00 40%)",
+  },
+  surface: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 13,
+    borderRadius: 32,
+    paddingHorizontal: 24,
+    paddingVertical: 21,
+    overflow: "hidden",
+  },
   row: {
     flexDirection: "row",
     alignItems: "center",
@@ -320,7 +408,8 @@ const s = StyleSheet.create({
   label: { color: "white", fontSize: 17, fontWeight: "600" },
   small: { color: "#afbec6", fontSize: 14, lineHeight: 20 },
   primary: {
-    height: 58,
+    minHeight: 58,
+    paddingVertical: 12,
     borderRadius: 29,
     backgroundColor: mint,
     justifyContent: "center",
@@ -331,5 +420,11 @@ const s = StyleSheet.create({
   },
   button: { fontWeight: "700", fontSize: 17, color: "#0b2423" },
   cancel: { alignItems: "center", padding: 14 },
-  number: { color: mint, fontSize: 46, fontWeight: "700", letterSpacing: -2 },
+  number: {
+    color: "#f6fffd",
+    fontSize: 58,
+    fontWeight: "700",
+    letterSpacing: -2.2,
+    fontVariant: ["tabular-nums"],
+  },
 });
