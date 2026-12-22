@@ -8,7 +8,6 @@
   --bg: #0f0f12;
   --blue: #2487ff;
   --muted: #aaaab2;
-  --edge: rgba(255, 255, 255, 0.13);
   --panel: clamp(198px, 19vw, 244px);
   --pad: clamp(18px, 2.15vw, 36px);
   --offset: calc(var(--panel) + 14px);
@@ -96,7 +95,6 @@ i,
   background: var(--blue);
   color: white;
   font-weight: 580;
-  box-shadow: inset 0 1px 1px #ffffff38;
 }
 .primary:not(:disabled):hover {
   background-color: #4199ff;
@@ -106,10 +104,8 @@ i,
 }
 .glass {
   background: linear-gradient(145deg, #ffffff0d, #ffffff02 68%), #2424279e;
-  border: 1px solid var(--edge);
-  box-shadow:
-    inset 0 1px 0 #ffffff0c,
-    0 3px 12px #0001;
+  border: 0;
+  box-shadow: 0 3px 12px #0001;
   backdrop-filter: blur(26px) saturate(150%);
 }
 .landscape {
@@ -141,14 +137,11 @@ aside.glass {
   display: flex;
   flex-direction: column;
   background-color: #1c1c20d9;
-  box-shadow:
-    0 15px 48px #0002,
-    inset 0 1px 0 #ffffff0c;
+  box-shadow: 0 15px 48px #0002;
   z-index: 3;
 }
 .scenic aside.glass {
   background-color: #14141680;
-  border-color: #ffffff38;
   backdrop-filter: blur(40px) saturate(135%);
 }
 .brand {
@@ -164,7 +157,22 @@ aside.glass {
   border-radius: 10px;
 }
 nav {
+  position: relative;
   margin-top: 28px;
+}
+#tabHighlight {
+  position: absolute;
+  top: 0;
+  left: 11px;
+  right: 11px;
+  height: 40px;
+  border-radius: 14px;
+  background: linear-gradient(110deg, #ffffff25, #ffffff1e);
+  pointer-events: none;
+}
+button .icon {
+  transform-box: view-box;
+  transform-origin: center;
 }
 nav h2 {
   font-size: 12px;
@@ -186,16 +194,18 @@ nav button {
   margin-bottom: 2px;
 }
 nav button.active,
-nav button.active:hover {
-  background-color: #ffffff21;
+nav button.active:not(:disabled):hover {
+  background-color: transparent;
   color: white;
-  box-shadow: inset 0 1px 0 #ffffff10;
 }
 nav b {
   margin-left: auto;
   color: #ffffffad;
   font-size: 12px;
   font-weight: 450;
+}
+nav button.dragTarget {
+  background-color: #2487ff52;
 }
 nav .icon {
   color: #d2d3d9;
@@ -205,7 +215,6 @@ nav .active .icon {
 }
 #device {
   margin-top: auto;
-  border-top: 1px solid var(--edge);
   padding: 17px 4px 6px;
   display: flex;
   align-items: center;
@@ -281,7 +290,6 @@ h1 {
 }
 .scenic header .glass {
   background-color: #1313164a;
-  border-color: #fff4;
 }
 .scenic header .glass:hover {
   background-color: #1616198a;
@@ -342,9 +350,7 @@ h1 {
   font-size: 15px;
   color: #111113;
   background: #fffffff2;
-  box-shadow:
-    0 4px 14px #0002,
-    inset 0 1px white;
+  box-shadow: 0 4px 14px #0002;
   backdrop-filter: blur(18px);
 }
 #pair:hover {
@@ -422,8 +428,7 @@ h1 {
   content: "";
   position: absolute;
   inset: 0;
-  border: 3px solid var(--blue);
-  background: #136dff20;
+  background: #136dff38;
   pointer-events: none;
   border-radius: inherit;
 }
@@ -535,9 +540,7 @@ dialog::backdrop {
   padding: 34px;
   width: 416px;
   text-align: center;
-  box-shadow:
-    0 24px 90px #0005,
-    inset 0 1px 0 #ffffff18;
+  box-shadow: 0 24px 90px #0005;
 }
 .sheet .close {
   position: absolute;
@@ -594,7 +597,10 @@ dialog::backdrop {
   width: 100%;
   height: 42px;
 }
-.credits{font-size:11px;margin-top:14px!important}
+.credits {
+  font-size: 11px;
+  margin-top: 14px !important;
+}
 #viewer {
   background: #09090b;
   width: 100%;
@@ -663,7 +669,6 @@ dialog::backdrop {
   inset: 14px;
   background: #101015b8;
   backdrop-filter: blur(24px);
-  border: 2px dashed #ffffff75;
   border-radius: 24px;
   display: flex;
   align-items: center;
@@ -751,10 +756,7 @@ body[data-sidebar="closed"] #sidebar {
     background:
       radial-gradient(ellipse at 90% 28%, #525253 0%, transparent 49%),
       linear-gradient(165deg, #383b3d, #333238 45%, #1f2d2b 74%, #181c20);
-    border-color: #ffffff36;
-    box-shadow:
-      inset 0 1px 0 #fff2,
-      0 15px 50px #0002;
+    box-shadow: 0 15px 50px #0002;
   }
   .scenic header .glass {
     background: #28282c;

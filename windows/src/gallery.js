@@ -46,6 +46,50 @@ function present(dialog) {
     0.55,
   );
 }
+// The highlight follows the visible position, including during rapid navigation.
+const highlight = $("tabHighlight");
+let highlighted = -1;
+function alignTab(animate = false) {
+  const target = tabs[tab];
+  const top = target.getBoundingClientRect().top;
+  const from = highlight.getBoundingClientRect().top - top;
+  const y = top - $("sidebar").getBoundingClientRect().top;
+  highlight.getAnimations().forEach((a) => a.cancel());
+  highlight.style.transform = "translateY(" + y + "px)";
+  if (animate && !collapsed && Math.abs(from) > 0.5) {
+    sheetMotion(
+      highlight,
+      (p) => "translateY(" + (y + (1 - p) * from) + "px)",
+      255,
+    );
+  }
+  highlighted = tab;
+}
+// Animate the glyph alone so the hit area never moves.
+document.addEventListener(
+  "click",
+  (event) => {
+    if (reduced.matches) return;
+    const icon = event.target
+      .closest("button:not(:disabled)")
+      ?.querySelector(".icon");
+    if (!icon) return;
+    icon.getAnimations().forEach((a) => a.cancel());
+    const release = createSpring(0.88, "settle");
+    release.setTarget(1);
+    const frames = [{ transform: "scale(1)", offset: 0 }];
+    for (let j = 0; j <= 48; j++) {
+      const size = j === 48 ? 1 : release.value;
+      frames.push({
+        transform: "scale(" + size + ")",
+        offset: (12 + j) / 60,
+      });
+      release.step(1 / 120);
+    }
+    icon.animate(frames, { duration: 230 });
+  },
+  true,
+);
 $("toggle").onclick = () => {
   const side = $("sidebar");
   const left = $("toggle").getBoundingClientRect().left,
@@ -123,6 +167,7 @@ function receive(v) {
   }
   if (v.qr) {
     let qr = new Image();
+    qr.alt = "Scan this pairing code with Luma on your iPhone";
     qr.src = "data:image/svg+xml;base64," + v.qr;
     $("qr").replaceChildren(qr);
     $("address").textContent = v.ip + "  ·  Encrypted Wi-Fi";
@@ -216,6 +261,7 @@ function counts() {
   );
 }
 function switchTab(i) {
+  const change = tab !== i;
   tab = i;
   selected.clear();
   anchor = null;
@@ -223,6 +269,10 @@ function switchTab(i) {
   $("scroll").scrollTop = 0;
   if (saved()) send("scan");
   render();
+  if (change) {
+    const surface = $("welcome").hidden ? $("library") : $("instruction");
+    sheetMotion(surface, (p) => "translateY(" + (1 - p) * 4 + "px)", 180, 0.68);
+  }
 }
 function render() {
   counts();
@@ -232,6 +282,7 @@ function render() {
     else b.removeAttribute("aria-current");
   });
   $("device").classList.toggle("connected", online);
+  if (highlighted !== tab) alignTab(highlighted !== -1);
   $("title").textContent = ["Library", "Photos", "Videos", "Saved"][tab];
   $("state").textContent = online
     ? ready
@@ -459,9 +510,9 @@ function paint(reset = false) {
         )
           send("drag", readyFiles.flat());
         else {
-          tabs[3].classList.add("active");
+          tabs[3].classList.add("dragTarget");
           el.onpointerup = (u) => {
-            tabs[3].classList.remove("active");
+            tabs[3].classList.remove("dragTarget");
             if (
               tabs[3].contains(document.elementFromPoint(u.clientX, u.clientY))
             )
@@ -474,7 +525,7 @@ function paint(reset = false) {
     };
     el.onlostpointercapture = () => {
       el.onpointermove = null;
-      if (!saved()) tabs[3].classList.remove("active");
+      if (!saved()) tabs[3].classList.remove("dragTarget");
     };
     grid.append(el);
     setPicture(id);
@@ -581,7 +632,11 @@ $("search").oninput = () => {
   render();
 };
 $("scroll").onscroll = () => requestAnimationFrame(() => paint());
-window.onresize = () => paint(true);
+window.onresize = () => {
+  alignTab();
+  paint(true);
+};
+document.fonts.ready.then(() => alignTab());
 tabs.forEach((b, i) => (b.onclick = () => switchTab(i)));
 $("folder").onclick = () => send("folder");
 $("linkBtn").onclick = $("pair").onclick = () => {

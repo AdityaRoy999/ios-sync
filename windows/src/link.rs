@@ -63,9 +63,7 @@ impl Link {
         );
         let (url, _) = address.rsplit_once('/').unwrap();
         let route = format!("{}/{{op}}/{{id}}", &url[url.rfind('/').unwrap()..]);
-        let qr = qrcode::QrCode::new(&address)?
-            .render::<qrcode::render::svg::Color>()
-            .build();
+        let qr = pairing_svg(&address)?;
         let rt = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(3)
             .enable_all()
@@ -108,6 +106,82 @@ impl Link {
     }
 }
 type ResultHttp = Result<Response, StatusCode>;
+
+/// Keep the QR matrix, four-module quiet zone and finder cross-sections intact.
+/// Only round exposed corners. Adjacent dark modules share continuous edges.
+fn pairing_svg(address: &str) -> Result<String, qrcode::types::QrError> {
+    use qrcode::{Color, QrCode};
+    use std::fmt::Write;
+    let code = QrCode::new(address)?;
+    let n = code.width();
+    let side = (n + 8) * 10;
+    let mut svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{side}" height="{side}" viewBox="0 0 {side} {side}">
+      <defs><linearGradient id="ink" x2="1" y2="1">
+      <stop stop-color="#075d62"/><stop offset=".54" stop-color="#112738"/><stop offset="1" stop-color="#102331"/>
+      </linearGradient></defs>
+      <rect width="100%" height="100%" fill="white"/>
+      <g transform="translate(40 40)"><path fill="url(#ink)" d=""##
+    );
+    let dark = |x: usize, y: usize| x < n && y < n && code[(x, y)] == Color::Dark;
+    for y in 0..n {
+        for x in 0..n {
+            if !dark(x, y) || (y < 7 && (x < 7 || x >= n - 7)) || (x < 7 && y >= n - 7) {
+                continue;
+            }
+            let (top, right, bottom, left) = (
+                dark(x, y.wrapping_sub(1)),
+                dark(x + 1, y),
+                dark(x, y + 1),
+                dark(x.wrapping_sub(1), y),
+            );
+            write!(svg, "M{} {} ", x * 10 + 5, y * 10).unwrap();
+            for (square, sharp, round) in [
+                (top || right, "h5v5", "q5 0 5 5"),
+                (right || bottom, "v5h-5", "q0 5 -5 5"),
+                (bottom || left, "h-5v-5", "q-5 0 -5 -5"),
+                (left || top, "v-5h5", "q0 -5 5 -5"),
+            ] {
+                svg.push_str(if square { sharp } else { round });
+            }
+            svg.push('z');
+        }
+    }
+    svg.push_str("\"/>");
+    for (x, y) in [(0, 0), (n - 7, 0), (0, n - 7)] {
+        write!(
+            svg,
+            r##"<g transform="translate({} {})">
+          <rect width="70" height="70" rx="6" fill="#112738"/>
+          <rect x="10" y="10" width="50" height="50" rx="5" fill="white"/>
+          <rect x="20" y="20" width="30" height="30" rx="9" fill="#007471"/>
+        </g>"##,
+            x * 10,
+            y * 10
+        )
+        .unwrap();
+    }
+    svg.push_str("</g></svg>");
+    Ok(svg)
+}
+
+#[cfg(test)]
+mod qr_tests {
+    use super::*;
+    #[test]
+    fn pairing_artwork() {
+        let data = format!(
+            "https://192.168.1.49:53784/{}/{}",
+            random(),
+            random() + "0011223344556677"
+        );
+        let svg = pairing_svg(&data).unwrap();
+        assert_eq!(svg.matches("fill=\"#007471\"").count(), 3);
+        assert!(!svg.contains(&data));
+        assert!(svg.contains("translate(40 40)"));
+        assert!(svg.ends_with("</g></svg>"));
+    }
+}
 async fn handle(
     State(s): State<Arc<Link>>,
     Path((op, id)): Path<(String, String)>,
