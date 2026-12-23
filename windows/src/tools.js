@@ -1,9 +1,32 @@
 const toolCommand=(key,enabled=false)=>window.ipc.postMessage(JSON.stringify({op:"tools",key,enabled}));
 const toolBox=$("toolbox"),meters=new Map();
 let audioCtx,playAt=0,remoteTimeout,held=false,remoteOn=false;
+let toolResize;
+function resetToolHeight(){
+  toolResize?.cancel();
+  toolResize = null;
+}
+toolBox.addEventListener("close", resetToolHeight);
+window.addEventListener("resize", resetToolHeight);
+reduced.addEventListener("change", resetToolHeight);
 function pane(id){
+ if (!$(id).hidden) return;
+ // Sample the current animated height before switching to the new natural layout.
+ const from = toolBox.offsetHeight;
+ resetToolHeight();
+ toolBox.scrollTop = 0;
  document.querySelectorAll(".toolPane").forEach(p=>p.hidden=p.id!==id);
  document.querySelectorAll("[data-pane]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.pane===id)));
+ const to = toolBox.offsetHeight;
+ if (toolBox.open && !reduced.matches && from && from !== to) {
+   toolResize = toolBox.animate(
+     [{height: from+"px", overflow:"hidden"}, {height: to+"px", overflow:"hidden"}],
+     {duration: 260, easing: "cubic-bezier(.22,.72,.22,1)"}
+   );
+   toolResize.onfinish = event => {
+     if (event.target === toolResize) toolResize = null;
+   };
+ }
  sheetMotion($(id),p=>"translateY("+4*(1-p)+"px)",175,.7);
 }
 document.querySelectorAll("[data-pane]").forEach(b=>b.onclick=()=>pane(b.dataset.pane));
@@ -12,8 +35,13 @@ $("toolsOpen").onclick=()=>{
  $("toolState").textContent=online?"Connected to iPhone":"Pair your iPhone to share";
  present(toolBox);
 };
-$("closeTools").onclick=()=>toolBox.close();
-$("toolPair").onclick=()=>{toolBox.close();if(!online)$("pair").click()};
+function closeToolbox(){
+ resetToolHeight();
+ toolBox.close();
+}
+toolBox.addEventListener("cancel", resetToolHeight);
+$("closeTools").onclick=closeToolbox;
+$("toolPair").onclick=()=>{closeToolbox();if(!online)$("pair").click()};
 $("pushClip").onclick=()=>toolCommand("share");
 $("takeClip").onclick=()=>toolCommand("copy");
 $("allowRemote").onclick=()=>toolCommand("remote",!remoteOn);
