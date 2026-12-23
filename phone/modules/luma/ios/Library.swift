@@ -64,6 +64,26 @@ actor Library {
     _ = try? await c.post("filesReady","both")
     return count
   }
+  func connection() -> Connection? {link}
+  func backup(_ c:Connection) async throws -> String {
+    guard link === c, !filesOnly else {return "Pair in Photos mode first"}
+    let data=try await c.post("manifest","photos")
+    let known=Set(try JSONDecoder().decode([String].self,from:data))
+    var saved=0, skipped=0
+    for (id,asset) in assets where !known.contains(id) {
+      try Task.checkCancellation()
+      guard link === c else {throw LinkError.transfer}
+      do {
+        try await send(asset,c)
+        _=try await c.post("mark",id)
+        saved+=1
+      } catch {
+        if error is URLError {throw error}
+        skipped+=1
+      }
+    }
+    return "\(saved) backed up · \(skipped) failed"
+  }
   func disconnect() async {
     guard let c = link else { return }
     selections.removeAll()
@@ -358,8 +378,8 @@ actor Library {
         let ext = (item.name as NSString).pathExtension.lowercased()
         let video = ["mp4","mov","m4v","avi","3gp"].contains(ext)
         guard video || ["heic","heif","jpg","jpeg","png","tif","tiff","dng","webp","gif","avif","bmp"].contains(ext) else { throw LinkError.invalid }
-        let (download,response) = try await c.session.download(from:c.endpoint("fetch",item.id))
-        try c.check(response)
+        let download=try await c.fetch(item.id)
+        defer {try? FileManager.default.removeItem(at:download)}
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension(ext)
         try FileManager.default.moveItem(at:download,to:file)
         defer { try? FileManager.default.removeItem(at:file) }

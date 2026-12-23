@@ -10,6 +10,16 @@ public final class LumaModule: Module {
 
   public func definition() -> ModuleDefinition {
     Name("LumaBridge")
+    AsyncFunction("tools") { () async throws -> Void in
+      let link=await self.library.connection()
+      try await MainActor.run {
+        guard let host=self.appContext?.utilities?.currentViewController() else {throw LinkError.invalid}
+        let page=UINavigationController(rootViewController:Tools(self.library,link))
+        page.isModalInPresentation=true
+        page.overrideUserInterfaceStyle = .dark
+        host.present(page,animated:true)
+      }
+    }
     AsyncFunction("connect") { (qr: String, files: Bool, quick: Bool) async throws -> Int in
       try await self.library.connect(qr,files:files || quick,quick:quick)
     }

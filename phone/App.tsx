@@ -27,6 +27,7 @@ import { useKeepAwake } from "expo-keep-awake";
 
 type Item = { id: string; name: string; kind: "photo" | "video" | "file" };
 interface Bridge {
+  tools(): Promise<void>;
   stage(media: boolean): Promise<Item[]>;
   discard(id: string): Promise<void>;
   sendItem(id: string): Promise<boolean>;
@@ -450,6 +451,7 @@ function Screen() {
         <Image style={s.logo} source={require("./icon.png")} />
         <Text style={s.brand}>Luma</Text>
         <View style={{ flex: 1 }} />
+        {(online || mode==="idle") && <Pressable accessibilityLabel="Tools" hitSlop={10} onPress={()=>bridge.tools().catch(()=>Alert.alert("Unable to open Tools"))} style={[s.status,{marginRight:8}]}><Text style={s.statusLabel}>Tools</Text></Pressable>}
         <View style={s.status}>
           <Icon name={online ? "wifi" : "lock.shield"} size={14} />
           <Text style={s.statusLabel}>

@@ -16,16 +16,23 @@
         "LSSupportsOpeningDocumentsInPlace": true,
         "NSPhotoLibraryUsageDescription": "Share your library with the PC you pair and export original files.",
         "NSPhotoLibraryAddUsageDescription": "Save photos and videos you accept from Windows.",
-        "NSLocalNetworkUsageDescription": "Connect to your Windows computer over local Wi-Fi."
+        "NSLocalNetworkUsageDescription": "Connect to your Windows computer over local Wi-Fi.",
+        "NSFaceIDUsageDescription": "Unlock private files stored on this phone.",
+        "NSContactsUsageDescription": "Export the contacts you allow to your paired PC.",
+        "NSCalendarsUsageDescription": "Export event titles and times to your paired PC.",
+        "NSCalendarsFullAccessUsageDescription": "Read event titles and times for the calendar export you request.",
+        "NSBonjourServices": [
+          "_lumapair._tcp."
+        ]
       }
     },
     "plugins": [
       [
         "expo-camera",
         {
-          "cameraPermission": "Scan the pairing code on your PC.",
+          "cameraPermission": "Scan your pairing code, capture photos or stream your camera to Windows.",
           "recordAudioAndroid": false,
-          "microphonePermission": false
+          "microphonePermission": "Stream microphone audio to the PC you pair."
         }
       ]
     ]

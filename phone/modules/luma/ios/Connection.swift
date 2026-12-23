@@ -76,6 +76,10 @@ final class Connection: @unchecked Sendable {
     var req = URLRequest(url: endpoint(action,id))
     let size = try file.resourceValues(forKeys:[.fileSizeKey]).fileSize
     guard let size, size > 0 || action == "document" else { throw LinkError.missing }
+    if size >= 16777216 && (action=="document" || action=="original") {
+      try await bulk(file,size:size,name:name,id:id,action:action)
+      return
+    }
     req.setValue(String(size), forHTTPHeaderField: "Content-Length")
     req.httpMethod = "POST"
     req.setValue(Data(name.utf8).base64EncodedString(), forHTTPHeaderField: "X-Name")

@@ -104,8 +104,8 @@ actor DocumentShare {
           item.id.allSatisfy({$0.isHexDigit}) else {throw LinkError.invalid}
         let fm=FileManager.default
         let dir=try fm.url(for:.documentDirectory,in:.userDomainMask,appropriateFor:nil,create:true)
-        let (tmp,response)=try await c.session.download(from:c.endpoint("fetch",item.id))
-        try c.check(response)
+        let tmp=try await c.fetch(item.id)
+        defer {try? FileManager.default.removeItem(at:tmp)}
         let ext=(name as NSString).pathExtension
         let base=(name as NSString).deletingPathExtension
         var n=0
