@@ -48,6 +48,7 @@ fn pairing_ip() -> Option<std::net::Ipv4Addr> {
 }
 
 pub struct Link {
+    pub tools: crate::tools::Tools,
     pub proxy: Proxy,
     pub folder: PathBuf,
     pub cache: PathBuf,
@@ -171,6 +172,7 @@ impl Link {
         let (url, _) = address.rsplit_once('/').unwrap();
         let route = format!("{}/{{op}}/{{id}}", &url[url.rfind('/').unwrap()..]);
         let qr = pairing_svg(&address)?;
+        let _advert = crate::tools::advertise(ip, socket.local_addr()?.port());
         let rt = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(3)
             .enable_all()
@@ -392,7 +394,7 @@ async fn handle(
         }
         "accepted" => {
             s.outgoing.lock().unwrap().remove(&id);
-            emit(json!({"notice":"Saved to iPhone Photos"}))
+            emit(json!({"notice":"Saved to iPhone Photos","completedMedia":id}))
         }
         "declined" => {
             s.outgoing.lock().unwrap().remove(&id);
@@ -517,6 +519,9 @@ async fn handle(
                 }
                 S::UNPROCESSABLE_ENTITY
             })?;
+            if document || op == "original" {
+                s.tools.record(&id, &saved);
+            }
             if document {
                 emit(
                     json!({"transfer":id,"localPath":saved,"result":"Saved in Downloads","name":saved.file_name().unwrap().to_string_lossy()}),
@@ -539,7 +544,7 @@ async fn handle(
                 emit(json!({"saved":id,"name":saved.file_name().unwrap().to_string_lossy()}));
             }
         }
-        _ => return Err(S::NOT_FOUND),
+        _ => return crate::tools::handle(s, &op, &id, headers, body).await,
     }
     Ok(S::OK.into_response())
 }

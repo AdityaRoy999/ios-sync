@@ -1,0 +1,35 @@
+<dialog id="toolbox" aria-label="Tools">
+ <header><strong>Tools</strong><span id="toolState">Pair your iPhone to share</span><button id="closeTools" class="circle" aria-label="Close tools"><i data-icon="close-circle"></i></button></header>
+ <div class="toolTabs">
+  <button aria-pressed="true" data-pane="connectPane">Continuity</button>
+  <button data-pane="livePane">Live</button>
+  <button data-pane="activityPane">Transfers</button>
+  <button data-pane="recordsPane">People & dates</button>
+  <button data-pane="storagePane">Storage</button>
+ </div>
+ <div id="connectPane" class="toolPane">
+  <article><i data-icon="transfer"></i><div><strong>Clipboard & links</strong><p id="clipText">Send text or an image, then tap Receive clipboard on iPhone.</p></div></article>
+  <div class="toolActions"><button id="pushClip" class="primary">Share clipboard</button><button id="takeClip" disabled>Copy received</button></div>
+  <article><i data-icon="smartphone"></i><div><strong>Remote & presenter</strong><p>Allow your paired iPhone to move the pointer, click, type and change slides for 10 minutes. Close Tools to revoke access.</p></div><button id="allowRemote">Allow</button></article>
+  <article><i data-icon="wi-fi-router"></i><div><strong>Nearby sharing</strong><p>Open pairing to advertise this PC on local Wi-Fi. On iPhone, use Tools → Find nearby PCs and scan the private code.</p></div><button id="toolPair">Pair iPhone</button></article>
+ </div>
+ <div id="livePane" class="toolPane" hidden>
+  <div id="studio"><img hidden id="liveFrame" alt="Live from iPhone"><p id="liveHelp">Start Camera stream or Mirror Luma in iPhone Tools.</p></div>
+  <div class="toolActions"><button id="audioOn">Listen to microphone</button><button id="routeLive">Audio output</button><button id="fullLive">Full screen</button></div>
+  <p>Use headphones to prevent feedback. For video calls, capture this window in OBS and start its Virtual Camera.</p>
+ </div>
+ <div id="activityPane" class="toolPane" hidden>
+  <article><i data-icon="sort-by-time"></i><div><strong>Large transfers</strong><p>Pause files of 16 MiB or more at the next block. Keep both apps open. Brief interruptions retry automatically.</p></div><button id="pauseBulk">Pause</button></article>
+  <div id="rates"><p>No large transfers this session</p></div>
+ </div>
+ <div id="recordsPane" class="toolPane" hidden>
+ <article><i data-icon="calendar-range"></i><div><strong>Contacts & calendar</strong><p>Export from iPhone Tools, then load the latest Contacts.vcf and Calendar.ics from Downloads / Luma. This view is read-only.</p></div><button id="readRecords">Load latest</button></article>
+ <input id="recordFilter" type="search" placeholder="Search contacts and events" aria-label="Search contacts and events">
+ <div id="personList"></div>
+ </div>
+ <div id="storagePane" class="toolPane" hidden>
+  <article><i data-icon="folder-with-files"></i><div><strong>Backups & exports</strong><p>In iPhone Tools, choose Back up Photos or Back up files. New originals go to Pictures / Luma. Documents, scans, contacts and calendars go to Downloads / Luma.</p></div></article>
+  <article><i data-icon="magnifier"></i><div><strong>Find exact duplicates</strong><p>Compare files in both Luma folders. Nothing is deleted.</p></div><button id="scanDup">Scan folders</button></article>
+  <div id="dups"></div>
+ </div>
+</dialog>

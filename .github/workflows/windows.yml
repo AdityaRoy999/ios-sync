@@ -22,5 +22,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Luma-Windows-x64
-          path: windows/target/release/luma.exe
+          path: |
+            windows/target/release/luma.exe
+            windows/Third-party notices.txt
           if-no-files-found: error

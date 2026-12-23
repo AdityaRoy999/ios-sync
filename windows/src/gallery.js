@@ -246,6 +246,7 @@ function notice(msg) {
   timer = setTimeout(() => ($("toast").hidden = true), 4200);
 }
 function receive(v) {
+  if(toolEvent(v)) return;
   if (receiveFileEvent(v)) return;
   if (v.percent !== undefined)
     notice(

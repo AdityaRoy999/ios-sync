@@ -1,0 +1,31 @@
+#toolbox{width:min(660px,93vw);max-height:90vh;padding:22px 24px;border:0;border-radius:27px;text-align:left;background:linear-gradient(140deg,#303137fa,#191a1ef5);box-shadow:0 24px 80px #0008;overflow:auto;scrollbar-width:thin}
+#toolbox header,#toolbox article,.toolActions,.toolTabs{display:flex;align-items:center;gap:12px}
+#toolbox header{font-size:22px;letter-spacing:-.7px}
+#toolState{font-size:12px;letter-spacing:0;color:#9edacc;margin-left:auto}
+#toolbox button{font-size:13px;white-space:nowrap;height:34px;padding:0 11px;background:#ffffff12}
+#toolbox .primary{background:#1979e9}
+#toolbox button:hover{filter:brightness(1.18);background-color:#ffffff23}
+#toolbox .circle{padding:0;width:34px}
+.toolTabs{background:#10101388;padding:4px;border-radius:18px;gap:3px;margin:20px 0 10px}
+#toolbox .toolTabs button{flex:1;background:none;height:30px;color:#bdbec4}
+#toolbox button[aria-pressed=true]{color:white;background:#ffffff20;box-shadow:0 2px 6px #0002}
+#toolbox article{padding:18px 4px}
+#toolbox article>div{flex:1}
+#toolbox article>.icon{width:24px;height:24px;color:#80dbc9;flex:none;align-self:flex-start}
+#toolbox p,#dups{font-size:13px;line-height:1.5;margin:5px 0;color:#bbbcc6;overflow-wrap:anywhere}
+#toolbox strong{font-weight:600}
+#toolbox .toolPane{padding:0 5px;min-height:300px}
+.toolActions{margin:2px 0 10px}
+#studio{position:relative;display:grid;place-items:center;background:#101013;aspect-ratio:16/9;overflow:hidden;border-radius:16px;margin:16px 0}
+#studio:fullscreen{margin:0;border-radius:0;background:black}
+#liveFrame{position:absolute;width:100%;height:100%;object-fit:contain}
+#rates>div,#dups>div{margin:9px 0;padding:14px 16px;background:#ffffff09;border-radius:14px;overflow-wrap:anywhere;white-space:pre-line;user-select:text}
+#rates progress{width:100%;height:6px;accent-color:#77ddc4}
+#rates p{font-variant-numeric:tabular-nums}
+#toolbox #allowRemote.active{background:#ac3537}
+#toolbox #clipText{user-select:text}
+@media(max-height:700px){#sidebar nav button{max-height:32px}#sidebar nav+nav{margin-top:6px}}
+#recordFilter{width:100%;padding:10px 14px;background:#ffffff0c;color:white;border-radius:14px;border:0}
+#personList{font-size:13px;color:#ccd2da;margin:16px 4px;overflow-wrap:anywhere;user-select:text}
+#personList>div{padding:14px 0 6px;border-bottom:1px solid #ffffff0d}
+#personList strong{color:white}

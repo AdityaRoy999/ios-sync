@@ -85,13 +85,7 @@ pub fn document(dir: &Path, name: &str, source: &mut dyn Read, len: u64) -> io::
     fs::create_dir_all(dir)?;
     save_checked(dir, name, source, len, true)
 }
-fn save_checked(
-    dir: &Path,
-    name: &str,
-    source: &mut dyn Read,
-    len: u64,
-    document: bool,
-) -> io::Result<PathBuf> {
+pub fn validate(name: &str) -> io::Result<()> {
     let base = name
         .split('.')
         .next()
@@ -114,7 +108,16 @@ fn save_checked(
     {
         return Err(io::Error::other("Invalid name or size"));
     }
-    let (stem, suffix) = name.rfind('.').map_or((name, ""), |i| name.split_at(i));
+    Ok(())
+}
+fn save_checked(
+    dir: &Path,
+    name: &str,
+    source: &mut dyn Read,
+    len: u64,
+    document: bool,
+) -> io::Result<PathBuf> {
+    validate(name)?;
     let mut seed = [0; 12];
     getrandom::fill(&mut seed).unwrap();
     let tmp = dir.join(format!(".{:x?}.partial", seed));
@@ -130,38 +133,46 @@ fn save_checked(
         out.flush()?;
         out.sync_all()?;
         drop(out);
-        if document {
-            let mut zone = tmp.as_os_str().to_os_string();
-            zone.push(":Zone.Identifier");
-            fs::write(PathBuf::from(zone), b"[ZoneTransfer]\r\nZoneId=3\r\n")?;
-        }
-        for n in 0..100000 {
-            let dest = dir.join(if n == 0 {
-                name.to_owned()
-            } else {
-                format!("{stem} ({n}){suffix}")
-            });
-            // Windows rename can replace a file. Use MoveFileW for no-clobber publication.
-            use std::os::windows::ffi::OsStrExt;
-            #[link(name = "kernel32")]
-            unsafe extern "system" {
-                fn MoveFileW(from: *const u16, to: *const u16) -> i32;
-            }
-            let wide = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>();
-            if unsafe { MoveFileW(wide(&tmp).as_ptr(), wide(&dest).as_ptr()) } != 0 {
-                return Ok(dest);
-            }
-            let err = io::Error::last_os_error();
-            if err.kind() != io::ErrorKind::AlreadyExists {
-                return Err(err);
-            }
-        }
-        Err(io::Error::other("Too many duplicates"))
+        publish(dir, name, &tmp, document)
     })();
     if result.is_err() {
         let _ = fs::remove_file(tmp);
     }
     result
+}
+pub fn publish(dir: &Path, name: &str, tmp: &Path, document: bool) -> io::Result<PathBuf> {
+    validate(name)?;
+    if !document && kind(Path::new(name)).is_none() {
+        return Err(io::Error::other("Unsupported media"));
+    }
+    let (stem, suffix) = name.rfind('.').map_or((name, ""), |i| name.split_at(i));
+    if document {
+        let mut zone = tmp.as_os_str().to_os_string();
+        zone.push(":Zone.Identifier");
+        fs::write(PathBuf::from(zone), b"[ZoneTransfer]\r\nZoneId=3\r\n")?;
+    }
+    for n in 0..100000 {
+        let dest = dir.join(if n == 0 {
+            name.to_owned()
+        } else {
+            format!("{stem} ({n}){suffix}")
+        });
+        // Windows rename can replace a file. Use MoveFileW for no-clobber publication.
+        use std::os::windows::ffi::OsStrExt;
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn MoveFileW(from: *const u16, to: *const u16) -> i32;
+        }
+        let wide = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>();
+        if unsafe { MoveFileW(wide(&tmp).as_ptr(), wide(&dest).as_ptr()) } != 0 {
+            return Ok(dest);
+        }
+        let err = io::Error::last_os_error();
+        if err.kind() != io::ErrorKind::AlreadyExists {
+            return Err(err);
+        }
+    }
+    Err(io::Error::other("Too many duplicates"))
 }
 pub fn copy(p: &Path, dir: &Path) -> io::Result<()> {
     let mut f = File::open(p)?;

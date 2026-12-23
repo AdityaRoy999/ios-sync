@@ -2,6 +2,7 @@
 mod catalog;
 mod library;
 mod link;
+mod tools;
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -314,7 +315,11 @@ fn main() {
         })
         .with_html(
             include_str!("index.html")
-                .replace("__CSS__", include_str!("style.css"))
+                .replace("__TOOLS__", include_str!("tools.html"))
+                .replace(
+                    "__CSS__",
+                    concat!(include_str!("style.css"), include_str!("tools.css")),
+                )
                 .replace("__LICENSE__", include_str!("assets/Inter-LICENSE.txt"))
                 .replace(
                     "__FONT__",
@@ -337,7 +342,9 @@ fn main() {
                         "\n",
                         include_str!("controls.js"),
                         "\n",
-                        include_str!("gallery.js")
+                        include_str!("gallery.js"),
+                        "\n",
+                        include_str!("tools.js")
                     ),
                 ),
         )
@@ -459,6 +466,9 @@ fn main() {
                         .collect::<Vec<_>>()
                 };
                 match v["op"].as_str().unwrap_or_default() {
+                    "tools" => {
+                        tools::command(session.as_ref().filter(|_| paired), &proxy, &folder, &v)
+                    }
                     "restore" | "snapshot" | "forget" => {
                         if v["op"] == "snapshot" || !paired {
                             let _ = catalog.send(v);
@@ -573,6 +583,7 @@ fn main() {
                             proxy: proxy.clone(),
                             cache: cache.clone(),
                             folder: folder.clone(),
+                            tools: Default::default(),
                             pending: Default::default(),
                             outgoing: Default::default(),
                             stop: Default::default(),
