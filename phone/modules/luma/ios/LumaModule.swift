@@ -1,15 +1,43 @@
 import ExpoModulesCore
 import PhotosUI
+import UniformTypeIdentifiers
 import Photos
 
 public final class LumaModule: Module {
   private let library = Library()
+  private var documents: DocumentDelegate?
   private var picker: PickerDelegate?
 
   public func definition() -> ModuleDefinition {
     Name("LumaBridge")
-    AsyncFunction("connect") { (qr: String) async throws -> Int in
-      try await self.library.connect(qr)
+    AsyncFunction("connect") { (qr: String, files: Bool) async throws -> Int in
+      try await self.library.connect(qr,files:files)
+    }
+    AsyncFunction("pickDocuments") { (folder: Bool, promise: Promise) in
+      guard let host=self.appContext?.utilities?.currentViewController(), self.documents == nil else {
+        promise.reject("PICKER","Unable to open Files.")
+        return
+      }
+      let picker=UIDocumentPickerViewController(forOpeningContentTypes:folder ? [.folder] : [.item],asCopy:false)
+      picker.allowsMultipleSelection = !folder
+      let delegate=DocumentDelegate { [weak self] urls in
+        guard let self else { return }
+        self.documents=nil
+        if urls.isEmpty { promise.resolve(-1); return }
+        Task {
+          do { let n=try await self.library.documents(urls,folder:folder); promise.resolve(n) }
+          catch { promise.reject("FILES",error.localizedDescription) }
+        }
+      }
+      self.documents=delegate
+      picker.delegate=delegate
+      host.present(picker,animated:true)
+    }.runOnQueue(.main)
+    AsyncFunction("unshare") { () async throws -> Int in
+      try await self.library.documents([],folder:true)
+    }
+    AsyncFunction("receiveDocuments") { (ok: Bool) async throws -> Int in
+      try await self.library.receiveDocuments(ok)
     }
     AsyncFunction("poll") { () async throws -> String in
       try await self.library.poll()
@@ -49,4 +77,11 @@ private final class PickerDelegate: NSObject, PHPickerViewControllerDelegate {
     picker.dismiss(animated:true)
     callback(results.compactMap(\.assetIdentifier))
   }
+}
+
+private final class DocumentDelegate: NSObject, UIDocumentPickerDelegate {
+  let callback: ([URL])->Void
+  init(_ callback:@escaping ([URL])->Void){ self.callback=callback }
+  func documentPickerWasCancelled(_ controller:UIDocumentPickerViewController){callback([])}
+  func documentPicker(_ controller:UIDocumentPickerViewController,didPickDocumentsAt urls:[URL]){callback(urls)}
 }

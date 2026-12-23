@@ -23,7 +23,10 @@ import { SymbolView, type SFSymbol } from "expo-symbols";
 import { useKeepAwake } from "expo-keep-awake";
 
 interface Bridge {
-  connect(qr: string): Promise<number>;
+  pickDocuments(folder: boolean): Promise<number>;
+  unshare(): Promise<number>;
+  receiveDocuments(ok: boolean): Promise<number>;
+  connect(qr: string, files: boolean): Promise<number>;
   disconnect(): Promise<void>;
   poll(): Promise<string>;
   pick(): Promise<string[]>;
@@ -72,6 +75,9 @@ function Screen() {
   const [host, setHost] = useState("");
   const [status, setStatus] = useState("");
   const [sending, setSending] = useState(false);
+  const [files, setFiles] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const [filesOnly, setFilesOnly] = useState(false);
   const generation = useRef(0);
   const reading = useRef(false);
   const online = mode === "online";
@@ -93,6 +99,8 @@ function Screen() {
   }
   function stop() {
     generation.current++;
+    setSharing(false);
+    setFilesOnly(false);
     setMode("idle");
     setStatus("");
     setSending(false);
@@ -104,17 +112,54 @@ function Screen() {
     const run = ++generation.current;
     setMode("busy");
     try {
-      const n = await bridge.connect(qr);
+      setFilesOnly(files);
+      const n = await bridge.connect(qr, files);
       if (run !== generation.current) return;
       setHost(qr.split("/")[2].split(":")[0]);
       setCount(n);
       setMode("online");
-      setStatus("Open a photo on Windows or send a selection here.");
+      setStatus(
+        files
+          ? "Ready to transfer files."
+          : "Open a photo on Windows or send a selection here.",
+      );
       while (run === generation.current) {
         const event = await bridge.poll();
         if (run !== generation.current) return;
         const [op, total] = event.split(":");
         if (op === "count") setCount(Number(total));
+        if (op === "files") {
+          const names = event.slice(6).split("\n");
+          const allow = await new Promise<boolean>((resolve) =>
+            Alert.alert(
+              "Save " + names.length + " file(s)?",
+              names.slice(0, 4).join("\n") +
+                (names.length > 4 ? "\n…" : "") +
+                "\n\nOn My iPhone → Luma",
+              [
+                {
+                  text: "Decline",
+                  style: "cancel",
+                  onPress: () => resolve(false),
+                },
+                { text: "Save", onPress: () => resolve(true) },
+              ],
+            ),
+          );
+          if (run !== generation.current) return;
+          setStatus(allow ? "Downloading to Files…" : "Declining…");
+          const done = await bridge.receiveDocuments(allow);
+          if (run !== generation.current) return;
+          setStatus(
+            allow
+              ? "Saved " +
+                  done +
+                  " of " +
+                  names.length +
+                  " to On My iPhone → Luma."
+              : "Transfer declined.",
+          );
+        }
         if (op === "offer") {
           const ok = await consent(total);
           if (run !== generation.current) return;
@@ -139,6 +184,41 @@ function Screen() {
           { text: "Settings", onPress: () => void Linking.openSettings() },
         ],
       );
+    }
+  }
+  async function documents(folder = false) {
+    if (sending) return;
+    const token = generation.current;
+    setSending(true);
+    try {
+      const stopping = folder && sharing;
+      setStatus(
+        stopping
+          ? "Closing folder…"
+          : folder
+            ? "Choose a folder for read access."
+            : "Choose files to send…",
+      );
+      const n = stopping
+        ? await bridge.unshare()
+        : await bridge.pickDocuments(folder);
+      if (token !== generation.current) return;
+      if (n < 0) {
+        setStatus("Ready to transfer files.");
+        return;
+      }
+      if (folder) setSharing(!stopping);
+      setStatus(
+        folder
+          ? stopping
+            ? "Sharing stopped."
+            : "Windows can browse this folder until you stop sharing."
+          : "Sent " + n + " file(s) to Downloads → Luma.",
+      );
+    } catch {
+      setStatus("Could not transfer. Check file access and Wi-Fi.");
+    } finally {
+      if (token === generation.current) setSending(false);
     }
   }
   async function select() {
@@ -173,76 +253,131 @@ function Screen() {
         </View>
       </View>
       <ScrollView contentContainerStyle={s.content}>
+        {(mode === "idle" || (online && !filesOnly)) && (
+          <View style={s.tabs}>
+            {["Photos", "Files"].map((label, i) => (
+              <Pressable
+                key={label}
+                disabled={sending}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: files === !!i }}
+                onPress={() => setFiles(!!i)}
+                style={[s.tab, files === !!i && s.active]}
+              >
+                <Icon
+                  name={i ? "folder" : "photo"}
+                  size={17}
+                  color={files === !!i ? mint : "#b4bbc6"}
+                />
+                <Text style={[s.label, { fontSize: 15 }]}>{label}</Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
         <Text style={s.title}>
           {online
-            ? "Your library"
+            ? files
+              ? "Files"
+              : "Your library"
             : mode === "scan"
               ? "Scan the code"
               : mode === "busy"
-                ? "Preparing library…"
+                ? files
+                  ? "Connecting…"
+                  : "Preparing library…"
                 : "Pair with Windows"}
         </Text>
         <Text style={s.body}>
           {online
-            ? "Windows keeps synced thumbnails. Keep Luma open for originals and long transfers."
+            ? files
+              ? "Receive files in Files → On My iPhone → Luma. Keep Luma open during transfers."
+              : "Windows keeps synced thumbnails. Keep Luma open for originals and long transfers."
             : mode === "scan"
               ? "Point your camera at the QR code in Luma."
               : mode === "busy"
-                ? "Preparing your gallery. Large libraries can take a moment."
+                ? files
+                  ? "Establishing your private connection."
+                  : "Preparing your gallery. Large libraries can take a moment."
                 : "Open Luma on your PC and choose Pair iPhone. Use the same Wi-Fi on both devices."}
         </Text>
-        <View style={s.stage}>
-          {mode === "scan" ? (
-            <>
-              <CameraView
-                style={StyleSheet.absoluteFill}
-                barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
-                onBarcodeScanned={({ data }) => void connect(data)}
-              />
-              <View pointerEvents="none" style={s.finder} />
-            </>
-          ) : (
-            <>
-              <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-                {[0, 1, 2, 3, 4].map((i) => (
-                  <View
-                    key={i}
-                    style={[
-                      s.wave,
-                      { bottom: -211 + i * 13, opacity: 1 - i * 0.155 },
-                    ]}
-                  />
-                ))}
-                {[0, 1, 2].map((i) => (
-                  <View
-                    key={i}
-                    style={[
-                      s.wave,
-                      s.topWave,
-                      { top: -231 + i * 14, opacity: 1 - i * 0.22 },
-                    ]}
-                  />
-                ))}
-              </View>
-              {mode === "busy" ? (
-                <ActivityIndicator color={mint} size="large" />
-              ) : online ? (
-                <>
-                  <Text adjustsFontSizeToFit numberOfLines={1} style={s.number}>
-                    {count.toLocaleString()}
-                  </Text>
-                  <Text style={s.caption}>Photos and videos</Text>
-                </>
-              ) : (
-                <Surface>
-                  <Icon name="iphone" size={34} color="#f2fffb" />
-                  <Icon name="arrow.left.arrow.right" size={21} />
-                  <Icon name="desktopcomputer" size={46} color="#f2fffb" />
-                </Surface>
-              )}
-            </>
-          )}
-        </View>
+        {online && files ? (
+          <View style={s.fileBox}>
+            <Icon name="folder.fill" size={48} />
+            <Text style={s.label}>
+              {sharing ? "Folder shared" : "Share a folder"}
+            </Text>
+            <Text style={s.small}>
+              Windows can browse and download files inside the folder you
+              choose. This access ends when you disconnect.
+            </Text>
+            <Pressable
+              disabled={sending}
+              style={s.folderAction}
+              onPress={() => void documents(true)}
+            >
+              <Text style={[s.label, { color: mint }]}>
+                {sharing ? "Stop sharing" : "Choose folder"}
+              </Text>
+            </Pressable>
+          </View>
+        ) : (
+          <View style={s.stage}>
+            {mode === "scan" ? (
+              <>
+                <CameraView
+                  style={StyleSheet.absoluteFill}
+                  barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
+                  onBarcodeScanned={({ data }) => void connect(data)}
+                />
+                <View pointerEvents="none" style={s.finder} />
+              </>
+            ) : (
+              <>
+                <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+                  {[0, 1, 2, 3, 4].map((i) => (
+                    <View
+                      key={i}
+                      style={[
+                        s.wave,
+                        { bottom: -211 + i * 13, opacity: 1 - i * 0.155 },
+                      ]}
+                    />
+                  ))}
+                  {[0, 1, 2].map((i) => (
+                    <View
+                      key={i}
+                      style={[
+                        s.wave,
+                        s.topWave,
+                        { top: -231 + i * 14, opacity: 1 - i * 0.22 },
+                      ]}
+                    />
+                  ))}
+                </View>
+                {mode === "busy" ? (
+                  <ActivityIndicator color={mint} size="large" />
+                ) : online ? (
+                  <>
+                    <Text
+                      adjustsFontSizeToFit
+                      numberOfLines={1}
+                      style={s.number}
+                    >
+                      {count.toLocaleString()}
+                    </Text>
+                    <Text style={s.caption}>Photos and videos</Text>
+                  </>
+                ) : (
+                  <Surface>
+                    <Icon name="iphone" size={34} color="#f2fffb" />
+                    <Icon name="arrow.left.arrow.right" size={21} />
+                    <Icon name="desktopcomputer" size={46} color="#f2fffb" />
+                  </Surface>
+                )}
+              </>
+            )}
+          </View>
+        )}
         <View style={s.row}>
           <View style={s.badge}>
             <Icon name={online ? "desktopcomputer" : "lock.fill"} size={19} />
@@ -252,7 +387,9 @@ function Screen() {
             <Text accessibilityLiveRegion="polite" style={s.small}>
               {online
                 ? status
-                : "Your paired PC can browse Photos and save originals until you disconnect."}
+                : files
+                  ? "Files only. Photos access is not required."
+                  : "Your paired PC can browse Photos and save originals until you disconnect."}
             </Text>
           </View>
         </View>
@@ -266,13 +403,19 @@ function Screen() {
             s.primary,
             { opacity: pressed || sending ? 0.7 : 1 },
           ]}
-          onPress={online ? select : start}
+          onPress={online ? (files ? () => void documents() : select) : start}
         >
           {sending ? (
             <ActivityIndicator color="#0b2423" />
           ) : (
             <Icon
-              name={online ? "photo.on.rectangle" : "qrcode.viewfinder"}
+              name={
+                online
+                  ? files
+                    ? "doc"
+                    : "photo.on.rectangle"
+                  : "qrcode.viewfinder"
+              }
               color="#0b2423"
             />
           )}
@@ -280,7 +423,9 @@ function Screen() {
             {online
               ? sending
                 ? "Sending…"
-                : "Select & send"
+                : files
+                  ? "Send files"
+                  : "Select & send"
               : "Scan Windows code"}
           </Text>
         </Pressable>
@@ -309,6 +454,36 @@ export default function App() {
   );
 }
 const s = StyleSheet.create({
+  tabs: {
+    flexDirection: "row",
+    backgroundColor: "#1a242f",
+    borderRadius: 24,
+    padding: 4,
+  },
+  tab: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    minHeight: 40,
+    borderRadius: 20,
+  },
+  active: { backgroundColor: "#31434b" },
+  fileBox: {
+    backgroundColor: "#172731",
+    padding: 24,
+    borderRadius: 28,
+    gap: 14,
+    marginVertical: 10,
+  },
+  folderAction: {
+    alignSelf: "flex-start",
+    backgroundColor: "#244048",
+    paddingVertical: 12,
+    paddingHorizontal: 18,
+    borderRadius: 24,
+  },
   app: { flex: 1, backgroundColor: "#0b1018", paddingHorizontal: 22 },
   status: {
     flexDirection: "row",

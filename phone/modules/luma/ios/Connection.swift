@@ -75,7 +75,7 @@ final class Connection: @unchecked Sendable {
   func upload(_ file: URL, name: String, id: String, action: String = "original") async throws {
     var req = URLRequest(url: endpoint(action,id))
     let size = try file.resourceValues(forKeys:[.fileSizeKey]).fileSize
-    guard let size, size > 0 else { throw LinkError.missing }
+    guard let size, size > 0 || action == "document" else { throw LinkError.missing }
     req.setValue(String(size), forHTTPHeaderField: "Content-Length")
     req.httpMethod = "POST"
     req.setValue(Data(name.utf8).base64EncodedString(), forHTTPHeaderField: "X-Name")

@@ -12,6 +12,8 @@
     "ios": {
       "bundleIdentifier": "com.lumapair.companion",
       "infoPlist": {
+        "UIFileSharingEnabled": true,
+        "LSSupportsOpeningDocumentsInPlace": true,
         "NSPhotoLibraryUsageDescription": "Share your library with the PC you pair and export original files.",
         "NSPhotoLibraryAddUsageDescription": "Save photos and videos you accept from Windows.",
         "NSLocalNetworkUsageDescription": "Connect to your Windows computer over local Wi-Fi."

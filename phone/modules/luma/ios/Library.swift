@@ -23,19 +23,31 @@ actor Library {
   private let manager = PHCachingImageManager()
   private var offers = [Job.File]()
 
-  func connect(_ qr: String) async throws -> Int {
+  private var filesOnly = false
+  private let share = DocumentShare()
+  func connect(_ qr: String, files: Bool) async throws -> Int {
     let c = try Connection(qr)
-    guard await PHPhotoLibrary.requestAuthorization(for: .readWrite) == .authorized else { throw LinkError.access }
+    if !files {
+      guard await PHPhotoLibrary.requestAuthorization(for: .readWrite) == .authorized else { throw LinkError.access }
+    }
+    filesOnly = files
     link?.session.invalidateAndCancel()
     link = c
     await TransferTime.shared.start()
     thumbnails?.cancel()
+    if files {
+      try await c.post("filesReady","only")
+      return 0
+    }
     thumbnails = Task { await self.loadTiles(c) }
-    return try await catalog(c)
+    let count = try await catalog(c)
+    _ = try? await c.post("filesReady","both")
+    return count
   }
   func disconnect() async {
     guard let c = link else { return }
     link = nil
+    await share.clear()
     thumbnails?.cancel()
     albums?.cancel()
     await TransferTime.shared.stop()
@@ -217,11 +229,40 @@ actor Library {
       }
     } catch { _ = try? await c.post("failed",id,Data(job.op.utf8)) }
   }
+  func documents(_ urls:[URL], folder:Bool) async throws -> Int {
+    guard let c = link else { throw LinkError.transfer }
+    if folder {
+      await share.clear()
+      if let url=urls.first { try await share.open(url) }
+      try await share.list("root",c)
+      return urls.count
+    }
+    return await DocumentShare.upload(urls,c)
+  }
+  func receiveDocuments(_ allow:Bool) async throws -> Int {
+    guard let c = link else { throw LinkError.transfer }
+    let batch=offers
+    offers.removeAll()
+    return await DocumentShare.download(batch,allow,c)
+  }
   func poll() async throws -> String {
     guard let c = link else { throw LinkError.transfer }
     let data = try await c.post("poll","1")
     let jobs = try JSONDecoder().decode([Job].self,from:data)
     if let first = jobs.first {
+      if first.op == "browse" || first.op == "getFile" {
+        guard let id = first.id else { return "" }
+        do {
+          if first.op == "browse" { try await share.list(id,c) }
+          else { try await share.send(id,c) }
+        } catch { _ = try? await c.post("fileError",id) }
+        return ""
+      }
+      if first.op == "fileOffer" {
+        offers = first.files ?? []
+        return "files:" + offers.map { $0.name }.joined(separator:"\n")
+      }
+      if filesOnly { return "" }
       if first.op == "offer" {
         offers = first.files ?? []
         return "offer:\(offers.count)"
