@@ -14,6 +14,14 @@
       "localizedDescription": "Pair your iPhone with Luma for Windows to browse your library and transfer original photos and videos over local Wi-Fi.",
       "versions": [
         {
+          "version": "1.0.12",
+          "buildVersion": "12",
+          "date": "2026-12-23T16:15:24Z",
+          "size": 9097347,
+          "minOSVersion": "16.4",
+          "downloadURL": "https://github.com/AdityaRoy999/ios-sync/releases/download/ios-1.0.12/Luma.ipa"
+        },
+        {
           "version": "1.0.9",
           "buildVersion": "9",
           "date": "2026-12-23T15:49:55Z",
@@ -81,16 +89,21 @@
       "appPermissions": {
         "entitlements": [],
         "privacy": {
-          "NSCameraUsageDescription": "Scan the pairing code on your PC.",
+          "NSCalendarsFullAccessUsageDescription": "Read event titles and times for the calendar export you request.",
+          "NSCalendarsUsageDescription": "Export event titles and times to your paired PC.",
+          "NSCameraUsageDescription": "Scan your pairing code, capture photos or stream your camera to Windows.",
+          "NSContactsUsageDescription": "Export the contacts you allow to your paired PC.",
+          "NSFaceIDUsageDescription": "Unlock private files stored on this phone.",
           "NSLocalNetworkUsageDescription": "Connect to your Windows computer over local Wi-Fi.",
+          "NSMicrophoneUsageDescription": "Stream microphone audio to the PC you pair.",
           "NSPhotoLibraryAddUsageDescription": "Save photos and videos you accept from Windows.",
           "NSPhotoLibraryUsageDescription": "Share your library with the PC you pair and export original files."
         }
       },
-      "version": "1.0.9",
-      "versionDate": "2026-12-23T15:49:55Z",
-      "downloadURL": "https://github.com/AdityaRoy999/ios-sync/releases/download/ios-1.0.9/Luma.ipa",
-      "size": 9003690
+      "version": "1.0.12",
+      "versionDate": "2026-12-23T16:15:24Z",
+      "downloadURL": "https://github.com/AdityaRoy999/ios-sync/releases/download/ios-1.0.12/Luma.ipa",
+      "size": 9097347
     }
   ],
   "news": []
