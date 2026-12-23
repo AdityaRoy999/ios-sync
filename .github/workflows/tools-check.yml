@@ -1,0 +1,14 @@
+name: Native Tools checks
+on:
+  workflow_dispatch:
+  push:
+    paths: ['phone/modules/luma/ios/**','scripts/ToolsSmoke.swift','scripts/tools-simulator.sh','.github/workflows/tools-check.yml']
+permissions:
+  contents: read
+jobs:
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/tools-simulator.sh

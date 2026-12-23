@@ -62,7 +62,11 @@ final class Connection: @unchecked Sendable {
     base.appendingPathComponent(action).appendingPathComponent(id)
   }
   func check(_ r: URLResponse) throws {
-    guard (r as? HTTPURLResponse)?.statusCode == 200 else { throw LinkError.invalid }
+    guard let response=r as? HTTPURLResponse else {throw LinkError.transfer}
+    if response.statusCode != 200 {
+      let reasons=[403:"Allow this feature in Windows Tools first.",404:"This action is unavailable. Update Luma on Windows and pair again.",409:"The file changed or the transfer expired. Select it again.",413:"This item exceeds the transfer limit.",422:"Windows could not save the file. Check the name and free space.",500:"Windows encountered a storage or device error."]
+      throw NSError(domain:"Luma",code:response.statusCode,userInfo:[NSLocalizedDescriptionKey:reasons[response.statusCode] ?? "Windows returned HTTP "+String(response.statusCode)])
+    }
   }
   @discardableResult func post(_ action: String, _ id: String = "0", _ data: Data = Data()) async throws -> Data {
     var req = URLRequest(url: endpoint(action,id))

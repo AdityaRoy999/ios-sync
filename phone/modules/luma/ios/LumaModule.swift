@@ -10,16 +10,21 @@ public final class LumaModule: Module {
 
   public func definition() -> ModuleDefinition {
     Name("LumaBridge")
-    AsyncFunction("tools") { () async throws -> Void in
-      let link=await self.library.connection()
-      try await MainActor.run {
-        guard let host=self.appContext?.utilities?.currentViewController() else {throw LinkError.invalid}
-        let page=UINavigationController(rootViewController:Tools(self.library,link))
+    AsyncFunction("tools") { (pending:String, promise:Promise) in
+      Task { @MainActor in
+        let link=await self.library.connection()
+        let photos=await self.library.photosEnabled()
+        guard let host=self.appContext?.utilities?.currentViewController(), host.presentedViewController == nil else {
+          promise.reject("TOOLS","Close the active sheet and try again.")
+          return
+        }
+        let tools=Tools(self.library,link,photos:photos,pending:pending) { next in promise.resolve(next) }
+        let page=UINavigationController(rootViewController:tools)
         page.isModalInPresentation=true
         page.overrideUserInterfaceStyle = .dark
         host.present(page,animated:true)
       }
-    }
+    }.runOnQueue(.main)
     AsyncFunction("connect") { (qr: String, files: Bool, quick: Bool) async throws -> Int in
       try await self.library.connect(qr,files:files || quick,quick:quick)
     }

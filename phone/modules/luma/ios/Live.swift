@@ -12,6 +12,11 @@ final class Live: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unche
   private let audio = DispatchSemaphore(value:4)
   private var last = 0.0
   private let c:Connection
+  var failure:(@MainActor ()->Void)?
+  private func transmit(_ op:String,_ id:String,_ bytes:Data) async {
+    do { _=try await c.post(op,id,bytes) }
+    catch { await MainActor.run { self.failure?() } }
+  }
   private var observer:NSObjectProtocol?
   init(_ connection:Connection) {
     c=connection
@@ -68,7 +73,7 @@ final class Live: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unche
         let rate=Int(format.sampleRate)
         Task { [self] in
           defer {self.audio.signal()}
-          _ = try? await self.c.post("audio",String(rate),bytes)
+          await self.transmit("audio",String(rate),bytes)
         }
       }
       try engine.start()
@@ -88,7 +93,7 @@ final class Live: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unche
     guard let bytes=context.jpegRepresentation(of:source.transformed(by:CGAffineTransform(scaleX:scale,y:scale)),colorSpace:CGColorSpaceCreateDeviceRGB(),options:[:]) else {frames.signal();return}
     Task { [self] in
       defer { frames.signal() }
-      _ = try? await c.post("frame","jpeg",bytes)
+      await transmit("frame","jpeg",bytes)
     }
   }
 }

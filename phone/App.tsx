@@ -27,7 +27,7 @@ import { useKeepAwake } from "expo-keep-awake";
 
 type Item = { id: string; name: string; kind: "photo" | "video" | "file" };
 interface Bridge {
-  tools(): Promise<void>;
+  tools(pending: string): Promise<string>;
   stage(media: boolean): Promise<Item[]>;
   discard(id: string): Promise<void>;
   sendItem(id: string): Promise<boolean>;
@@ -232,8 +232,34 @@ function Screen() {
   const generation = useRef(0);
   const reading = useRef(false);
   const online = mode === "online";
+  const pendingTool = useRef("");
+  const presentingTools = useRef(false);
+  async function tools(pending = "", connected = online) {
+    if (presentingTools.current) return;
+    presentingTools.current = true;
+    try {
+      const action = await bridge.tools(pending);
+      if (!action) return;
+      if (connected) {
+        generation.current++;
+        await bridge.disconnect();
+        setMode("idle");
+        setSharing(false);
+        setItems([]);
+        setFilesOnly(false);
+      }
+      setSection(action === "Back up Photos" ? 0 : 2);
+      pendingTool.current = action;
+      await start();
+    } catch (e) {
+      Alert.alert("Unable to open Tools", e instanceof Error ? e.message : "Try again.");
+    } finally {
+      presentingTools.current = false;
+    }
+  }
   async function start() {
     if (!permission?.granted && !(await request()).granted) {
+      pendingTool.current = "";
       Alert.alert(
         "Camera access needed",
         "Allow camera access to scan the Windows code.",
@@ -249,6 +275,7 @@ function Screen() {
     setMode("scan");
   }
   function stop() {
+    pendingTool.current = "";
     generation.current++;
     setItems([]);
     setChoosing(false);
@@ -277,6 +304,13 @@ function Screen() {
           ? "Ready to transfer files."
           : "Open a photo on Windows or send a selection here.",
       );
+      if (pendingTool.current) {
+        const next = pendingTool.current;
+        pendingTool.current = "";
+        requestAnimationFrame(() => {
+          if (run === generation.current) void tools(next, true);
+        });
+      }
       while (run === generation.current) {
         const event = await bridge.poll();
         if (run !== generation.current) return;
@@ -451,7 +485,7 @@ function Screen() {
         <Image style={s.logo} source={require("./icon.png")} />
         <Text style={s.brand}>Luma</Text>
         <View style={{ flex: 1 }} />
-        {(online || mode==="idle") && <Pressable accessibilityLabel="Tools" hitSlop={10} onPress={()=>bridge.tools().catch(()=>Alert.alert("Unable to open Tools"))} style={[s.status,{marginRight:8}]}><Text style={s.statusLabel}>Tools</Text></Pressable>}
+        {(online || mode==="idle") && <Pressable accessibilityLabel="Tools" hitSlop={10} onPress={()=>void tools()} disabled={sending || choosing || receiving} style={[s.status,{marginRight:8}]}><Text style={s.statusLabel}>Tools</Text></Pressable>}
         <View style={s.status}>
           <Icon name={online ? "wifi" : "lock.shield"} size={14} />
           <Text style={s.statusLabel}>

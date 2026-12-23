@@ -8,6 +8,20 @@ import CryptoKit
 final class Tools: UITableViewController, VNDocumentCameraViewControllerDelegate, UIImagePickerControllerDelegate, UINavigationControllerDelegate, UIDocumentPickerDelegate, NetServiceBrowserDelegate {
   let library: Library
   let link: Connection?
+  let photos: Bool
+  private var pending:String
+  private let finish:(String)->Void
+  private let feedback=UILabel()
+  private var discoveryTimeout:Task<Void,Never>?
+  private var closing=false
+  private var activeItem=""
+  private let descriptions=[
+    ["Send copied text or an image to Windows","Copy what you shared from Windows","Paste a web or Maps address","Trackpad, typing and slide controls"],
+    ["Send a multipage PDF","Send a new JPEG to Downloads","Show the camera in Windows Tools","Listen in Windows Tools","Share this app’s screen only","End the active capture"],
+    ["Names, email and phone numbers as vCard","Event titles and times as ICS","New originals in Pictures / Luma","Choose documents in Files"],
+    ["Encrypt a file up to 32 MiB on this phone","Use biometrics to save a decrypted copy"],
+    ["Find a PC on Wi-Fi and scan its private QR code"]]
+
   private var stream:Live?
   private var importing=false
   private var browser=NetServiceBrowser()
@@ -20,7 +34,8 @@ final class Tools: UITableViewController, VNDocumentCameraViewControllerDelegate
     ("Personal data",["Export contacts","Export calendar","Back up Photos","Back up files"]),
     ("Private vault",["Protect a copy","Unlock & export"]),
     ("Local Wi-Fi",["Find nearby PCs"])]
-  init(_ library:Library,_ connection:Connection?) {
+  init(_ library:Library,_ connection:Connection?,photos:Bool,pending:String,finish:@escaping(String)->Void) {
+    self.photos=photos;self.pending=pending;self.finish=finish
     self.library=library; link=connection
     super.init(style:.insetGrouped)
     title="Tools"
@@ -29,44 +44,167 @@ final class Tools: UITableViewController, VNDocumentCameraViewControllerDelegate
     NotificationCenter.default.addObserver(self,selector:#selector(stop),name:UIApplication.didEnterBackgroundNotification,object:nil)
   }
   required init?(coder:NSCoder) {fatalError()}
-  @objc func close() {job?.cancel();stop();browser.stop();dismiss(animated:true)}
-  @objc func stop() {stream?.stop();stream=nil;navigationItem.prompt=nil}
-  func status(_ message:String){ navigationItem.prompt=message }
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    tableView.delegate=self
+    tableView.dataSource=self
+    tableView.allowsSelection=true
+    tableView.rowHeight=UITableView.automaticDimension
+    tableView.estimatedRowHeight=72
+    feedback.font = .preferredFont(forTextStyle:.footnote)
+    feedback.numberOfLines=0
+    feedback.textAlignment = .center
+    feedback.textColor = .systemMint
+    feedback.accessibilityTraits = .updatesFrequently
+    feedback.frame=CGRect(x:0,y:0,width:260,height:44)
+    toolbarItems=[UIBarButtonItem(systemItem:.flexibleSpace),UIBarButtonItem(customView:feedback),UIBarButtonItem(systemItem:.flexibleSpace)]
+    navigationItem.prompt=link == nil ? "Not paired · Choose a tool to connect" : "Connected · "+(link?.base.host ?? "Windows")
+    if link==nil {navigationItem.leftBarButtonItem=UIBarButtonItem(title:"Pair",style:.plain,target:self,action:#selector(pair))}
+    status(link == nil ? "Vault and discovery work without pairing." : "Ready to use with Windows")
+  }
+  override func viewWillAppear(_ animated:Bool) {
+    super.viewWillAppear(animated)
+    navigationController?.setToolbarHidden(false,animated:false)
+  }
+  override func viewDidAppear(_ animated:Bool) {
+    super.viewDidAppear(animated)
+    guard link != nil,!pending.isEmpty else {return}
+    let action=pending
+    pending=""
+    guard groups.contains(where:{$0.1.contains(action)}) else {return}
+    // Reconfirm after pairing so scanning a code never sends private content.
+    if action=="Back up Photos" || action.contains("stream") || action.hasPrefix("Export") || action=="Mirror Luma" {
+      choose(action)
+    } else {
+      confirm("Connected to Windows. Continue with \(action)?"){ [weak self] in self?.choose(action) }
+    }
+  }
+  @objc func pair(){leave("pair")}
+  @objc func close(){leave("")}
+  func leave(_ next:String){
+    guard !closing else {return}
+    if let modal=presentedViewController {
+      modal.dismiss(animated:true){ [weak self] in self?.leave(next) }
+      return
+    }
+    closing=true
+    discoveryTimeout?.cancel();job?.cancel();stop();browser.stop();clean()
+    let callback=finish
+    dismiss(animated:true){callback(next)}
+  }
+  @objc func stop() {
+    guard let live=stream else {return}
+    stream=nil;live.stop();status("Stream stopped")
+    tableView.reloadData()
+  }
+  func status(_ message:String){
+    feedback.text=message
+    feedback.accessibilityLabel=message
+    UIAccessibility.post(notification:.announcement,argument:message)
+  }
+  func explain(_ title:String,_ message:String,settings:Bool=false) {
+    status(title)
+    guard !closing else {return}
+    let alert=UIAlertController(title:title,message:message,preferredStyle:.alert)
+    alert.addAction(UIAlertAction(title:"OK",style:.cancel))
+    if settings {alert.addAction(UIAlertAction(title:"Settings",style:.default){ _ in
+      if let url=URL(string:UIApplication.openSettingsURLString){UIApplication.shared.open(url)}
+    })}
+    showWhenReady(alert)
+  }
+  func showWhenReady(_ page:UIViewController) {
+    guard !closing else {return}
+    if let transition=transitionCoordinator ?? presentedViewController?.transitionCoordinator {
+      if transition.animate(alongsideTransition:nil,completion:{ [weak self] _ in
+        DispatchQueue.main.async { self?.showWhenReady(page) }
+      }) {return}
+    }
+    guard presentedViewController == nil,view.window != nil else {return}
+    present(page,animated:true)
+  }
+  func requestPair(_ item:String){
+    let message=link==nil ? "Open Pair iPhone in Luma on Windows. Scan its QR code to use \(item)." : "This needs Photos access. Finish pending transfers first. Reconnect in Photos mode with a new Windows QR code."
+    let alert=UIAlertController(title:link==nil ? "Pair with Windows" : "Reconnect for Photos",message:message,preferredStyle:.alert)
+    alert.addAction(UIAlertAction(title:"Cancel",style:.cancel))
+    alert.addAction(UIAlertAction(title:"Scan Windows code",style:.default){ [weak self] _ in
+      guard let self else{return}
+      if let t=self.presentedViewController?.transitionCoordinator,
+         t.animate(alongsideTransition:nil,completion:{_ in DispatchQueue.main.async{self.leave(item)}}){return}
+      DispatchQueue.main.async {self.leave(item)}
+    })
+    showWhenReady(alert)
+  }
   override func numberOfSections(in tableView:UITableView)->Int {groups.count}
-  override func tableView(_ tableView:UITableView,numberOfRowsInSection section:Int)->Int {groups[section].1.count}
+  override func tableView(_ tableView:UITableView,numberOfRowsInSection section:Int)->Int {groups[section].1.count - (section==1 && stream==nil ? 1 : 0)}
   override func tableView(_ tableView:UITableView,titleForHeaderInSection section:Int)->String? {groups[section].0}
   override func tableView(_ tableView:UITableView,cellForRowAt indexPath:IndexPath)->UITableViewCell {
-    let cell=UITableViewCell(style:.default,reuseIdentifier:nil)
+    let cell=UITableViewCell(style:.subtitle,reuseIdentifier:nil)
+    cell.detailTextLabel?.text=descriptions[indexPath.section][indexPath.row]
+    cell.detailTextLabel?.numberOfLines=0
+    cell.detailTextLabel?.textColor = .secondaryLabel
+    cell.detailTextLabel?.font = .preferredFont(forTextStyle:.footnote)
+    cell.accessibilityTraits.insert(.button)
     cell.textLabel?.text=groups[indexPath.section].1[indexPath.row]
     let icons=[["doc.on.clipboard","clipboard","link","cursorarrow"],["doc.viewfinder","camera","video","mic","rectangle.on.rectangle","stop.circle"],["person.crop.circle","calendar","photo.stack","folder"],["lock","faceid"],["wifi"]]
     cell.imageView?.image=UIImage(systemName:icons[indexPath.section][indexPath.row])
     cell.imageView?.tintColor = .systemMint
-    cell.accessoryType = .disclosureIndicator
+    if indexPath.section==1 && indexPath.row==5 {
+      cell.textLabel?.textColor = .systemRed
+    } else {cell.accessoryType = .disclosureIndicator}
     return cell
   }
 
   func run(_ work:@escaping () async throws -> Void) {
-    guard job==nil else {return}
+    guard !closing else {return}
+    guard job==nil else {status("Another task is running");return}
+    status(activeItem+"…")
     job=Task { [self] in
       defer {job=nil}
-      do {try await work()} catch { status("Failed · Check pairing and permissions") }
+      do {try await work()} catch {
+        if closing || Task.isCancelled {return}
+        let denied = (error as? LinkError) == .access
+        let reason = denied ? "Allow access in iPhone Settings for this tool." :
+          error is URLError ? "Connection interrupted. Keep Luma open on Windows and pair again." :
+          activeItem.contains("copy") || activeItem.contains("Unlock") ? "Check Face ID, your passcode and the 32 MiB limit. " + error.localizedDescription :
+          error.localizedDescription
+        explain(activeItem+" failed",reason,settings:denied)
+      }
     }
   }
   func confirm(_ text:String,_ action:@escaping ()->Void) {
     let alert=UIAlertController(title:"Luma",message:text,preferredStyle:.alert)
     alert.addAction(UIAlertAction(title:"Cancel",style:.cancel))
-    alert.addAction(UIAlertAction(title:"Continue",style:.default){_ in action()})
-    present(alert,animated:true)
+    alert.addAction(UIAlertAction(title:"Continue",style:.default){ [weak alert] _ in
+      if let coordinator=alert?.transitionCoordinator,
+        coordinator.animate(alongsideTransition:nil,completion:{_ in DispatchQueue.main.async{action()}}){return}
+      DispatchQueue.main.async { action() }
+    })
+    showWhenReady(alert)
   }
   override func tableView(_ tableView:UITableView,didSelectRowAt i:IndexPath){
     tableView.deselectRow(at:i,animated:true)
-    let item=groups[i.section].1[i.row]
+    choose(groups[i.section].1[i.row])
+  }
+  func choose(_ item:String){
+    discoveryTimeout?.cancel()
+    browser.stop()
+    if job==nil {activeItem=item}
     if item=="Stop streaming" {stop();return}
-    if stream != nil {status("Stop the live stream first");return}
-    if job != nil {status("Another task is running");return}
+    if stream != nil {explain("Stream active","Choose Stop streaming before starting another tool.");return}
+    if job != nil {explain("Task in progress","Wait for "+activeItem+" to finish.");return}
     switch item {
     case "Find nearby PCs":
-      browser.stop();nearby=[];status("Open Pair iPhone on Windows")
+      nearby=[];status("Searching local Wi-Fi…")
+      discoveryTimeout=Task { [weak self] in
+        try? await Task.sleep(nanoseconds:4_000_000_000)
+        guard !Task.isCancelled,let self else{return}
+        self.browser.stop()
+        let text=self.nearby.isEmpty ? "No PC found. Open Pair iPhone in Windows Luma and check Local Network access. You can still scan the QR code." : self.nearby.map{$0.name}.joined(separator:" · ")+"\nScan the code on the PC you trust."
+        let alert=UIAlertController(title:"Nearby PCs",message:text,preferredStyle:.alert)
+        alert.addAction(UIAlertAction(title:"Done",style:.cancel))
+        if self.link==nil {alert.addAction(UIAlertAction(title:"Scan Windows code",style:.default){_ in self.pair()})}
+        self.showWhenReady(alert)
+      }
       browser.searchForServices(ofType:"_lumapair._tcp.",inDomain:"local.")
       return
     case "Protect a copy":
@@ -75,7 +213,7 @@ final class Tools: UITableViewController, VNDocumentCameraViewControllerDelegate
     case "Unlock & export":
       run { [self] in
         let files=try await Task.detached {try Vault.unlock()}.value
-        guard !files.isEmpty else {status("Vault is empty");return}
+        guard !files.isEmpty else {explain("Vault is empty","Choose Protect a copy to add your first file.");return}
         let sheet=UIAlertController(title:"Export a decrypted copy",message:nil,preferredStyle:.actionSheet)
         for file in files {
           sheet.addAction(UIAlertAction(title:file.0,style:.default){ _ in
@@ -84,7 +222,7 @@ final class Tools: UITableViewController, VNDocumentCameraViewControllerDelegate
               self.temporary=url
               let picker=UIDocumentPickerViewController(forExporting:[url],asCopy:true)
               picker.delegate=self
-              self.present(picker,animated:true)
+              self.showWhenReady(picker)
             }
           })
         }
@@ -95,22 +233,23 @@ final class Tools: UITableViewController, VNDocumentCameraViewControllerDelegate
       return
     default:break
     }
-    guard let c=link else {status("Pair with Windows first");return}
+    guard let c=link else {requestPair(item);return}
+    if item=="Back up Photos" && !photos {requestPair(item);return}
     switch item {
     case "Send clipboard":
       run { [self] in
         let paste=UIPasteboard.general
         if let image=paste.image,let data=image.pngData() { _=try await c.post("clip","png",data) }
         else if let text=paste.string { _=try await c.post("clip","text",Data(text.utf8)) }
-        else {status("Copy text or an image first");return}
-        status("Ready on Windows")
+        else {explain("Clipboard empty","Copy text or an image, then try again.");return}
+        status("Windows → Tools → Copy received")
       }
     case "Receive clipboard":
       run { [self] in
         let data=try await c.post("pull","clip")
         if let image=UIImage(data:data){ UIPasteboard.general.image=image }
         else if let text=String(data:data,encoding:.utf8),!text.isEmpty { UIPasteboard.general.string=text }
-        else {status("Share the clipboard from Windows first");return}
+        else {explain("Nothing shared yet","Open Windows Tools → Continuity and choose Share clipboard, then tap Receive clipboard here.");return}
         status("Copied to iPhone")
       }
     case "Continue on PC":
@@ -121,27 +260,41 @@ final class Tools: UITableViewController, VNDocumentCameraViewControllerDelegate
         guard let text=dialog?.textFields?.first?.text,let url=URL(string:text),["https","http"].contains(url.scheme ?? ""),url.host != nil else {self.status("Invalid web address");return}
         self.run { _=try await c.post("clip","url",Data(text.utf8)); self.status("Link sent") }
       })
-      present(dialog,animated:true)
-    case "Remote & presenter": navigationController?.pushViewController(Remote(c),animated:true)
+      showWhenReady(dialog)
+    case "Remote & presenter":
+      navigationController?.pushViewController(Remote(c),animated:true)
+      Task { _=try? await c.post("workspace","remote") }
     case "Scan to PDF":
-      guard VNDocumentCameraViewController.isSupported else {status("Scanner unavailable");return}
-      let scanner=VNDocumentCameraViewController();scanner.delegate=self;present(scanner,animated:true)
+      guard VNDocumentCameraViewController.isSupported else {explain("Scanner unavailable","This device cannot use the document scanner.");return}
+      let scanner=VNDocumentCameraViewController();scanner.delegate=self;showWhenReady(scanner)
     case "Take photo":
-      guard UIImagePickerController.isSourceTypeAvailable(.camera) else {return}
-      let camera=UIImagePickerController();camera.sourceType = .camera;camera.delegate=self;present(camera,animated:true)
+      guard UIImagePickerController.isSourceTypeAvailable(.camera) else {explain("Camera unavailable","This device cannot take a photo right now.");return}
+      let camera=UIImagePickerController();camera.sourceType = .camera;camera.delegate=self;showWhenReady(camera)
     case "Camera stream","Microphone stream","Mirror Luma":
       confirm("Stream \(item) to this PC until you stop or leave Luma? Screen sharing includes only this app.") {
         self.run {
           let live=Live(c)
+          live.failure = { [weak self, weak live] in
+            guard let self, let live, self.stream === live else {return}
+            self.stop()
+            self.explain("Stream interrupted","Check your Wi-Fi connection and reopen Windows Tools → Live.")
+          }
           self.stream=live
           do {try await live.start(item=="Mirror Luma" ? "screen" : item=="Camera stream" ? "camera":"mic")}
           catch { self.stop();throw error }
-          self.status("Live · "+item)
+          guard self.stream === live, !self.closing else {live.stop();return}
+          _=try? await c.post("workspace",item=="Microphone stream" ? "mic":"video")
+          guard self.stream === live else {return}
+          self.tableView.reloadData()
+          self.status(item=="Microphone stream" ? "Live · Tap Listen on Windows" : "Live · Windows Tools → Live")
         }
       }
     case "Back up files":pick(false)
     default:
-      confirm("Send \(item) to the paired PC? Contacts include names, phone numbers and email. Calendar includes titles and times for the past and next year.") {
+      let message = item=="Back up Photos" ? "Copy new locally available photo and video originals to Pictures / Luma? Keep this screen open." :
+        item=="Export contacts" ? "Save names, phone numbers and email addresses as Contacts.vcf on your paired PC?" :
+        "Save event titles and times for the past and next year as Calendar.ics on your paired PC?"
+      confirm(message) {
         self.run {
           self.status("Working… Keep Luma open")
           if item=="Back up Photos" {
@@ -160,22 +313,27 @@ final class Tools: UITableViewController, VNDocumentCameraViewControllerDelegate
     nearby.removeAll{$0==service}
     status(nearby.map{$0.name}.joined(separator:", "))
   }
+  func netServiceBrowser(_ browser:NetServiceBrowser,didNotSearch errorDict:[String:NSNumber]){
+    discoveryTimeout?.cancel()
+    explain("Discovery unavailable","Check Local Network access in Settings or use Pair to scan the code.",settings:true)
+  }
   func pick(_ secure:Bool) {
     importing=secure
     let picker=UIDocumentPickerViewController(forOpeningContentTypes:[.item],asCopy:false)
     picker.delegate=self;picker.allowsMultipleSelection = !secure
-    present(picker,animated:true)
+    showWhenReady(picker)
   }
   func clean(){if let url=temporary {try? FileManager.default.removeItem(at:url);temporary=nil}}
   func documentPickerWasCancelled(_ controller:UIDocumentPickerViewController){clean()}
   func documentPicker(_ controller:UIDocumentPickerViewController,didPickDocumentsAt urls:[URL]){
-    if temporary != nil {clean();return}
+    if temporary != nil {clean();status("Exported decrypted copy");return}
     guard let first=urls.first else {return}
     if importing { run { [self] in try await Task.detached {try Vault.store(first)}.value;status("Copy secured") } }
     else if let c=link {run { [self] in
       var sent=0
       for url in urls {
         try Task.checkCancellation()
+        status("Checking "+url.lastPathComponent)
         let scoped=url.startAccessingSecurityScopedResource()
         defer {if scoped {url.stopAccessingSecurityScopedResource()}}
         let hash=try await Task.detached { () throws -> String in
@@ -230,7 +388,7 @@ final class Tools: UITableViewController, VNDocumentCameraViewControllerDelegate
   func imagePickerControllerDidCancel(_ picker:UIImagePickerController){picker.dismiss(animated:true)}
   func imagePickerController(_ picker:UIImagePickerController,didFinishPickingMediaWithInfo info:[UIImagePickerController.InfoKey:Any]){
     picker.dismiss(animated:true)
-    guard let c=link,let image=info[.originalImage] as? UIImage,let data=image.jpegData(compressionQuality:1) else {return}
+    guard let c=link,let image=info[.originalImage] as? UIImage,let data=image.jpegData(compressionQuality:1) else {status("Photo not available");return}
     run {try await self.send(data,"Capture.jpg",c);self.status("Photo sent")}
   }
   func documentCameraViewControllerDidCancel(_ controller:VNDocumentCameraViewController){controller.dismiss(animated:true)}

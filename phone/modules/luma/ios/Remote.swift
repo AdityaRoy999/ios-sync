@@ -6,6 +6,10 @@ final class Remote:UIViewController {
   private var delta=CGPoint.zero
   init(_ connection:Connection){c=connection;super.init(nibName:nil,bundle:nil)}
   required init?(coder:NSCoder){fatalError()}
+  override func viewWillAppear(_ animated:Bool){
+    super.viewWillAppear(animated)
+    navigationController?.setToolbarHidden(true,animated:false)
+  }
   override func viewDidLoad(){
     super.viewDidLoad()
     title="Remote"
@@ -16,7 +20,7 @@ final class Remote:UIViewController {
     view.addSubview(stack)
     let guide=view.safeAreaLayoutGuide
     NSLayoutConstraint.activate([stack.topAnchor.constraint(equalTo:guide.topAnchor,constant:18),stack.leftAnchor.constraint(equalTo:guide.leftAnchor,constant:20),stack.rightAnchor.constraint(equalTo:guide.rightAnchor,constant:-20)])
-    hint.text="Enable Remote in Windows Tools";hint.textColor = .secondaryLabel
+    hint.numberOfLines=0;hint.text="On Windows, open Tools → Continuity → Allow.";hint.textColor = .secondaryLabel
     stack.addArrangedSubview(hint)
     let pad=UILabel()
     pad.text="Slide to move · Tap to click";pad.textAlignment = .center
@@ -52,7 +56,7 @@ final class Remote:UIViewController {
   func send(_ key:String,_ value:String){
     Task {
       do { _=try await c.post("remote",key,Data(value.utf8));hint.text="Connected" }
-      catch {hint.text="Enable Remote in Windows Tools"}
+      catch {hint.text=error is URLError ? "Connection lost. Pair again." : "Open Windows Tools → Continuity → Allow."}
       if key=="move" {moving=false;flush()}
     }
   }

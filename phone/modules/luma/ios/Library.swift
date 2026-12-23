@@ -64,6 +64,7 @@ actor Library {
     _ = try? await c.post("filesReady","both")
     return count
   }
+  func photosEnabled() -> Bool {link != nil && !filesOnly}
   func connection() -> Connection? {link}
   func backup(_ c:Connection) async throws -> String {
     guard link === c, !filesOnly else {return "Pair in Photos mode first"}
