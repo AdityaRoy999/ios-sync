@@ -92,29 +92,37 @@ document.addEventListener(
   },
   true,
 );
+// Measure each anchor independently. Centered content travels half as far
+// as the toggle, while controls pinned to the right stay in place.
+const sidebarSlides = new Map();
 $("toggle").onclick = () => {
   const before = captureTiles();
-  const side = $("sidebar");
-  const left = $("toggle").getBoundingClientRect().left,
-    edge = side.getBoundingClientRect().left;
+  const anchors = document.querySelectorAll(
+    "#sidebar, #toggle, .heading, #welcome, .filters, #dirName, #upDir, #fileEmpty, #fileHint",
+  );
+  const positions = Array.from(anchors, (el) => el.getBoundingClientRect());
+  for (const animation of sidebarSlides.values()) animation.cancel();
+  sidebarSlides.clear();
   collapsed = !collapsed;
   document.body.dataset.sidebar = collapsed ? "closed" : "open";
   syncSidebar();
-  side.getAnimations().forEach((a) => a.cancel());
-  $("toggle")
-    .getAnimations()
-    .forEach((a) => a.cancel());
-  const dx = left - $("toggle").getBoundingClientRect().left;
-  const start = edge - 14,
-    end = collapsed ? -side.offsetWidth - 16 : 0;
-  sheetMotion(
-    side,
-    (p) => "translateX(" + (start + (end - start) * p) + "px)",
-    285,
-  );
-  for (const el of [$("toggle"), $("title").parentNode, $("welcome")])
-    if (!el.hidden)
-      sheetMotion(el, (p) => "translateX(" + (1 - p) * dx + "px)", 285);
+  if (!reduced.matches) {
+    const shifts = Array.from(anchors, (el, i) => {
+      const rect = el.getBoundingClientRect();
+      return rect.width && positions[i].width ? positions[i].left - rect.left : 0;
+    });
+    anchors.forEach((el, i) => {
+      if (Math.abs(shifts[i]) < 0.25) return;
+      const animation = el.animate(
+        [{ translate: shifts[i] + "px" }, { translate: "0px" }],
+        { duration: 320, easing: gridCurve },
+      );
+      sidebarSlides.set(el, animation);
+      animation.onfinish = () => {
+        if (sidebarSlides.get(el) === animation) sidebarSlides.delete(el);
+      };
+    });
+  }
   paint(true, before);
   window.ipc.postMessage(JSON.stringify({ op: "sidebar", closed: collapsed }));
 };

@@ -160,6 +160,22 @@ nav {
   position: relative;
   margin-top: 28px;
 }
+nav + nav {
+  margin-top: 22px;
+}
+nav + nav::before {
+  content: "";
+  position: absolute;
+  inset: -12px 12px auto;
+  height: 1px;
+  background: #ffffff12;
+}
+nav b {
+  font-variant-numeric: tabular-nums;
+}
+body[data-sidebar="open"] #downloads {
+  display: none;
+}
 #tabHighlight {
   position: absolute;
   top: 0;
@@ -1623,6 +1639,9 @@ body[data-sidebar="closed"] #sidebar {
   }
   #sidebar nav {
     margin-top: 10px;
+  }
+  #sidebar nav + nav {
+    margin-top: 20px;
   }
   #sidebar nav button {
     margin-bottom: 0;

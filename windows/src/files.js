@@ -179,7 +179,7 @@ function renderDocuments() {
 function initDocuments() {
   $("filePair").onclick = () => $("pair").click();
   $("sendFiles").onclick = () => send("pickFiles");
-  $("downloads").onclick = () => send("downloads");
+  $("fileDownloads").onclick = $("downloads").onclick = () => send("downloads");
   $("fileSearch").oninput = renderDocuments;
   $("upDir").onclick = () => send("browse", ["up"]);
   $("reloadDir").onclick = () => send("browse", ["refresh"]);
