@@ -23,7 +23,7 @@ xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$app"
 xcrun simctl launch "$device" com.luma.smoke
 file="$(xcrun simctl get_app_container "$device" com.luma.smoke data)/Documents/results.txt"
-for i in {1..65}; do
+for i in {1..240}; do
  if test -f "$file" && grep -qE 'FAIL|PASS' "$file"; then break; fi
  sleep 1
 done

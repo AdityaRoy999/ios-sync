@@ -41,6 +41,7 @@ class Harness:UIResponder,UIApplicationDelegate {
           let label=menu.tableView(table,cellForRowAt:index).textLabel?.text ?? ""
           if connected && (section==0 && row<2 || section==1 && row<2 || section==2 && row==3 || section==3) {continue}
           if !connected && section==3 && row==1 {continue}
+          record("Selecting "+label)
           table.delegate?.tableView?(table,didSelectRowAt:index)
           await pause()
           let title=menu.presentedViewController?.title ?? nav.topViewController?.title ?? ""
@@ -59,6 +60,10 @@ class Harness:UIResponder,UIApplicationDelegate {
       root.dismiss(animated:false)
       await pause()
     }
+    let resume=Tools(library,c,photos:true,pending:"Continue on PC"){_ in}
+    root.present(UINavigationController(rootViewController:resume),animated:false)
+    await pause()
+    guard resume.presentedViewController is UIAlertController else {record("FAIL return to pending tool");return}
     record("PASS")
   }
 }
