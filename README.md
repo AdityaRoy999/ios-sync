@@ -1,16 +1,26 @@
 # Luma
 
-Browse the photos and videos on an iPhone from a Windows PC over a private Wi-Fi network. Luma uses a Rust Windows app and an Expo companion with a Swift PhotoKit module. Open both apps for pairing and full transfers. Synced previews are available offline on the PC. No Apple ID, cloud relay or iCloud Photos sync is required by Luma.
+Transfer files in either direction and browse the photos and videos on an iPhone from a Windows PC over a private Wi-Fi network. Luma uses a Rust Windows app and an Expo companion with a Swift PhotoKit module. Open both apps for pairing and full transfers. Synced previews are available offline on the PC. No Apple ID, cloud relay or iCloud Photos sync is required by Luma.
 
 ## Install
 
 1. Download the **Luma-Windows-x64** artifact from a successful [Windows build](https://github.com/AdityaRoy999/ios-sync/actions/workflows/windows.yml) and unzip it. Launch `luma.exe` on Windows x64 with Microsoft Edge WebView2. Windows may show a warning for this unsigned application. Allow network access on private networks only.
 2. In SideStore, open **Sources**, tap **+** and paste the URL below. Add the source and install **Luma**. The source becomes available after the first successful iPhone release. You can also sideload the unsigned [IPA from Releases](https://github.com/AdityaRoy999/ios-sync/releases) with SideStore.
-3. Join the same private Wi-Fi network. In Windows click **Pair iPhone**. In Luma on iPhone tap **Scan Windows code**. Allow Camera, Local Network and Full Access to Photos. The PC can request any accessible original while paired. Keep the QR code private and only scan codes from your own computer.
+3. Join the same private Wi-Fi network. In Windows click **Pair iPhone**. In Luma on iPhone tap **Scan Windows code**. Allow Camera and Local Network. For photo sync, also allow Full Access to Photos. The PC can request any accessible original while paired. Keep the QR code private and only scan codes from your own computer.
 
 ```text
 https://raw.githubusercontent.com/AdityaRoy999/ios-sync/main/source.json
 ```
+
+## Transfer files over Wi-Fi
+
+Use Windows 0.5.0 and iPhone 1.0.6 or later. Keep both apps open during transfers. Select **Files** on the iPhone before scanning to pair without Photos access. If you paired in Photos mode, you can switch to Files after indexing.
+
+- **iPhone to Windows** — Tap **Send files** to pick documents. On Windows, **Downloads** opens the received files in `%USERPROFILE%\Downloads\Luma`.
+- **Windows to iPhone** — Open **Files** in Windows and drop individual files or choose **Send files**. Approve the batch on iPhone. Find it in **Files → Browse → On My iPhone → Luma**.
+- **Browse a folder** — Tap **Choose folder** on iPhone to give the paired PC read access to that folder and its contents. Open subfolders or click files to download them. Tap **Stop sharing** or disconnect to end access.
+
+Files travel over the paired HTTPS connection without conversion. If the destination already has that filename, Luma adds a number to the new copy. Review incoming filenames before accepting and open only files you trust.
 
 ## Browse and transfer
 

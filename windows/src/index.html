@@ -19,6 +19,7 @@ __SOLAR__
     <button data-tab="0"><i data-icon="album"></i>Library<b></b></button>
     <button data-tab="1"><i data-icon="gallery"></i>Photos<b></b></button>
     <button data-tab="2"><i data-icon="clapperboard-play"></i>Videos<b></b></button>
+    <button data-tab="4"><i data-icon="folder-with-files"></i>Files<b></b></button>
   </nav>
   <nav aria-label="On this PC">
     <h2>On this PC</h2>
@@ -43,6 +44,22 @@ __SOLAR__
     </div>
     <button id="help" class="circle glass" aria-label="Connection help" title="Connection help"><i data-icon="question-circle"></i></button>
   </header>
+  <section id="documents" hidden aria-label="File transfers">
+    <div class="fileActions">
+      <button class="glass" id="downloads"><i data-icon="folder-open"></i>Downloads</button>
+      <button class="primary" id="sendFiles"><i data-icon="upload"></i>Send files</button>
+    </div>
+    <div id="fileLog" hidden aria-label="Recent transfers"></div>
+    <div class="docHead">
+      <button id="upDir" class="glass circle" title="Parent folder" aria-label="Parent folder"><i data-icon="arrow-left"></i></button>
+      <h2 id="dirName">Shared folder</h2>
+      <label class="searchbox glass"><i data-icon="magnifier"></i><input type="search" id="fileSearch" aria-label="Search folder" placeholder="Search folder"></label>
+      <button id="reloadDir" class="glass circle" aria-label="Refresh folder" title="Refresh folder"><i data-icon="refresh"></i></button>
+    </div>
+    <div id="fileRows"></div>
+    <div id="fileEmpty"><i data-icon="folder-with-files"></i><h2></h2><p></p><button id="filePair" class="primary"><i data-icon="qr-code"></i>Pair iPhone</button></div>
+    <div id="fileHint"></div>
+  </section>
   <section id="welcome">
     <h2 id="prompt">Connect your iPhone</h2>
     <p id="instruction">Browse your photos and videos over Wi-Fi and save full-quality originals to this PC.</p>
@@ -108,7 +125,7 @@ __SOLAR__
   <div class="step"><i data-icon="qr-code"></i><div><strong>Scan the pairing code</strong><p>Choose Pair iPhone here. In Luma on your iPhone, tap Scan Windows code.</p></div></div>
   <div class="step"><i data-icon="gallery"></i><div><strong>Allow full access to Photos</strong><p>Allow Local Network access. Keep Luma open for long transfers.</p></div></div>
   <button id="guideAction" class="primary">Pair iPhone</button>
-  <small class="credits">Luma 0.4.4 · Solar icons by 480 Design · CC BY 4.0</small>
+  <small class="credits">Luma 0.5.0 · Solar icons by 480 Design · CC BY 4.0</small>
 </dialog>
 <dialog id="pairing" class="sheet glass" aria-labelledby="pairTitle">
   <button class="close circle" aria-label="Close"><i data-icon="close-circle"></i></button>

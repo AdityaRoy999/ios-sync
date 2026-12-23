@@ -70,8 +70,43 @@ pub fn scan(root: &Path, index: &Index) -> (Vec<Item>, usize) {
 }
 // Stage on the destination volume so incomplete files never appear in the gallery.
 pub fn save(dir: &Path, name: &str, source: &mut dyn Read, len: u64) -> io::Result<PathBuf> {
-    if len == 0
-        || kind(Path::new(name)).is_none()
+    if len == 0 || kind(Path::new(name)).is_none() {
+        return Err(io::Error::other("Invalid media"));
+    }
+    save_checked(dir, name, source, len, false)
+}
+
+pub fn downloads() -> PathBuf {
+    PathBuf::from(std::env::var_os("USERPROFILE").unwrap())
+        .join("Downloads")
+        .join("Luma")
+}
+pub fn document(dir: &Path, name: &str, source: &mut dyn Read, len: u64) -> io::Result<PathBuf> {
+    fs::create_dir_all(dir)?;
+    save_checked(dir, name, source, len, true)
+}
+fn save_checked(
+    dir: &Path,
+    name: &str,
+    source: &mut dyn Read,
+    len: u64,
+    document: bool,
+) -> io::Result<PathBuf> {
+    let base = name
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim_end()
+        .to_ascii_uppercase();
+    if name.is_empty()
+        || name.ends_with([' ', '.'])
+        || matches!(
+            base.as_str(),
+            "NUL" | "AUX" | "PRN" | "CON" | "CONIN$" | "CONOUT$"
+        )
+        || ((base.starts_with("COM") || base.starts_with("LPT"))
+            && base.chars().count() == 4
+            && base.ends_with(|c: char| c.is_numeric()))
         || name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|'])
         || name.chars().any(char::is_control)
         || name.starts_with('.')
@@ -79,24 +114,32 @@ pub fn save(dir: &Path, name: &str, source: &mut dyn Read, len: u64) -> io::Resu
     {
         return Err(io::Error::other("Invalid name or size"));
     }
-    let (stem, ext) = name.rsplit_once('.').unwrap();
+    let (stem, suffix) = name.rfind('.').map_or((name, ""), |i| name.split_at(i));
     let mut seed = [0; 12];
     getrandom::fill(&mut seed).unwrap();
     let tmp = dir.join(format!(".{:x?}.partial", seed));
     let mut out = File::create_new(&tmp)?;
     let result = (|| {
-        let written = io::copy(&mut source.take(len), &mut out)?;
+        let mut buffered = io::BufWriter::with_capacity(256 * 1024, &mut out);
+        let written = io::copy(&mut source.take(len), &mut buffered)?;
+        buffered.flush()?;
+        drop(buffered);
         if written != len {
             return Err(io::Error::other("Incomplete file"));
         }
         out.flush()?;
         out.sync_all()?;
         drop(out);
+        if document {
+            let mut zone = tmp.as_os_str().to_os_string();
+            zone.push(":Zone.Identifier");
+            fs::write(PathBuf::from(zone), b"[ZoneTransfer]\r\nZoneId=3\r\n")?;
+        }
         for n in 0..100000 {
             let dest = dir.join(if n == 0 {
                 name.to_owned()
             } else {
-                format!("{stem} ({n}).{ext}")
+                format!("{stem} ({n}){suffix}")
             });
             // Windows rename can replace a file. Use MoveFileW for no-clobber publication.
             use std::os::windows::ffi::OsStrExt;
@@ -322,6 +365,23 @@ mod tests {
         assert_eq!(response.headers()["content-range"], "bytes 4-8/16");
         assert_eq!(response.body(), b"efghi");
         fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn document_roundtrip() {
+        let d = std::env::temp_dir().join(crate::link::random());
+        for name in ["../x", "NUL.txt", "com1", "alt:stream", "test.", "bad\\x"] {
+            assert!(document(&d, name, &mut &b"a"[..], 1).is_err());
+        }
+        let bytes = b"unmodified\x00data";
+        for name in ["README", "README (1)"] {
+            let path = document(&d, "README", &mut &bytes[..], bytes.len() as u64).unwrap();
+            assert_eq!(path, d.join(name));
+            assert_eq!(fs::read(path).unwrap(), bytes);
+        }
+        assert!(document(&d, "empty.txt", &mut &b""[..], 0).is_ok());
+        assert!(document(&d, "incomplete.bin", &mut &b"a"[..], 2).is_err());
+        assert_eq!(fs::read_dir(&d).unwrap().count(), 3);
+        fs::remove_dir_all(d).unwrap();
     }
     #[test]
     fn exact_export() {

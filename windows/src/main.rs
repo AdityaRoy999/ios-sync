@@ -21,6 +21,7 @@ enum Action {
     Show(Value),
     Command(Value),
     Drop(Vec<PathBuf>),
+    Picked(Arc<link::Link>, Vec<PathBuf>),
 }
 type Proxy = EventLoopProxy<Action>;
 fn send(p: &Proxy, v: Value) {
@@ -51,6 +52,33 @@ fn drag(files: Vec<PathBuf>) -> windows::core::Result<()> {
         SHDoDragDrop(None, &obj, None, DROPEFFECT_COPY)?;
     }
     Ok(())
+}
+fn offer_documents(s: &link::Link, paths: Vec<PathBuf>) {
+    let mut files = vec![];
+    for path in paths {
+        if !path.is_file() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let id = link::random();
+        files.push(json!({"id":id,"name":name}));
+        send(&s.proxy, json!({"transfer":id,"name":name,"outgoing":true}));
+        s.outgoing.lock().unwrap().insert(id, path);
+    }
+    if files.is_empty() {
+        send(
+            &s.proxy,
+            json!({"notice":"Choose individual files to send."}),
+        );
+        return;
+    }
+    s.queue(json!({"op":"fileOffer","files":files}));
+    send(
+        &s.proxy,
+        json!({"notice":"Approve the files on your iPhone."}),
+    );
 }
 fn main() {
     use base64::{Engine, engine::general_purpose::STANDARD};
@@ -168,6 +196,8 @@ fn main() {
                 .replace(
                     "__JS__",
                     concat!(
+                        include_str!("files.js"),
+                        "\n",
                         include_str!("controls.js"),
                         "\n",
                         include_str!("gallery.js")
@@ -178,6 +208,9 @@ fn main() {
         .unwrap();
     let mut session: Option<Arc<link::Link>> = None;
     let mut paired = false;
+    let mut files_tab = false;
+    let mut file_capable = false;
+    let mut files_only = false;
     let handle = move |event: Event<'_, Action>,
                        _: &tao::event_loop::EventLoopWindowTarget<Action>,
                        flow: &mut ControlFlow| {
@@ -194,16 +227,41 @@ fn main() {
                 *flow = ControlFlow::Exit;
             }
             Event::UserEvent(Action::Show(v)) => {
+                if v["filesReady"] == true {
+                    file_capable = true;
+                    files_only = v["only"] == true;
+                    paired = true;
+                }
                 if v.get("page").is_some() {
                     paired = true
                 }
                 if v.get("offline").is_some() {
                     paired = false;
+                    file_capable = false;
+                    files_only = false;
                 }
                 let _ = web.evaluate_script(&format!("receive({v})"));
             }
+            Event::UserEvent(Action::Picked(connection, files)) => {
+                if paired
+                    && file_capable
+                    && session
+                        .as_ref()
+                        .is_some_and(|s| Arc::ptr_eq(s, &connection))
+                {
+                    offer_documents(&connection, files);
+                }
+            }
             Event::UserEvent(Action::Drop(files)) => {
                 if let Some(s) = session.as_ref().filter(|_| paired) {
+                    if files_tab || files_only {
+                        if file_capable {
+                            offer_documents(s, files)
+                        } else {
+                            notice("Update Luma on iPhone to send files.")
+                        }
+                        return;
+                    }
                     let mut batch = vec![];
                     for path in files {
                         if path.is_file() && library::kind(&path).is_some() {
@@ -242,6 +300,34 @@ fn main() {
                             let _ = catalog.send(v);
                         }
                     }
+                    "fileTab" => files_tab = v["active"] == true,
+                    "downloads" => {
+                        let dir = library::downloads();
+                        if fs::create_dir_all(&dir).is_ok() {
+                            let _ = Command::new("explorer.exe").arg(dir).spawn();
+                        }
+                    }
+                    "pickFiles" | "browse" | "getFile" => {
+                        if let Some(s) = session.as_ref().filter(|_| paired && file_capable) {
+                            if v["op"] == "pickFiles" {
+                                let (p, s) = (proxy.clone(), s.clone());
+                                thread::spawn(move || {
+                                    if let Some(files) = rfd::FileDialog::new()
+                                        .set_title("Send to iPhone Files")
+                                        .pick_files()
+                                    {
+                                        let _ = p.send_event(Action::Picked(s, files));
+                                    }
+                                });
+                            } else {
+                                for id in ids {
+                                    s.queue(json!({"op":v["op"],"id":id}));
+                                }
+                            }
+                        } else {
+                            notice("Pair with Luma Files on iPhone first.")
+                        }
+                    }
                     "sidebar" => {
                         let flag = base.join("sidebar-closed");
                         if v["closed"] == true {
@@ -255,6 +341,8 @@ fn main() {
                             s.stop.shutdown()
                         }
                         paired = false;
+                        file_capable = false;
+                        files_only = false;
                         let s = Arc::new(link::Link {
                             proxy: proxy.clone(),
                             cache: cache.clone(),
@@ -277,6 +365,8 @@ fn main() {
                             s.stop.shutdown()
                         }
                         paired = false;
+                        file_capable = false;
+                        files_only = false;
                         send(&proxy, json!({"offline":true}));
                     }
                     "scan" => {

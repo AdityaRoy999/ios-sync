@@ -20,6 +20,33 @@ use std::{
 };
 use tokio_util::io::{ReaderStream, StreamReader, SyncIoBridge};
 
+// A VPN can own the default route. Bind to one private address only.
+fn pairing_ip() -> Option<std::net::Ipv4Addr> {
+    use windows::Networking::Connectivity::NetworkInformation;
+    if let Ok(socket) = UdpSocket::bind("0.0.0.0:0") {
+        if socket.connect("1.1.1.1:53").is_ok()
+            && let Ok(std::net::SocketAddr::V4(addr)) = socket.local_addr()
+            && (addr.ip().is_private() || addr.ip().is_link_local())
+        {
+            return Some(*addr.ip());
+        }
+    }
+    NetworkInformation::GetHostNames()
+        .ok()?
+        .into_iter()
+        .find_map(|host| {
+            let ip = host
+                .CanonicalName()
+                .ok()?
+                .to_string()
+                .parse::<std::net::Ipv4Addr>()
+                .ok()?;
+            let adapter = host.IPInformation().ok()?.NetworkAdapter().ok()?;
+            // IANA ifType 71 is IEEE 802.11.
+            (ip.is_private() && adapter.IanaInterfaceType().ok()? == 71).then_some(ip)
+        })
+}
+
 pub struct Link {
     pub proxy: Proxy,
     pub folder: PathBuf,
@@ -45,12 +72,7 @@ impl Link {
         }
     }
     pub fn run(self: Arc<Self>) -> Result<(), Box<dyn std::error::Error>> {
-        let s = UdpSocket::bind("0.0.0.0:0")?;
-        s.connect("1.1.1.1:53")?;
-        let ip = s.local_addr()?.ip();
-        if !matches!(ip,std::net::IpAddr::V4(a) if a.is_private()||a.is_link_local()) {
-            return Err("Connect Windows to a private Wi-Fi network.".into());
-        }
+        let ip = pairing_ip().ok_or("Connect Windows to a private Wi-Fi network.")?;
         let socket = TcpListener::bind((ip, 0))?;
         socket.set_nonblocking(true)?;
         let pair = rcgen::generate_simple_self_signed(vec![ip.to_string()])?;
@@ -262,6 +284,32 @@ async fn handle(
             emit(json!({"album":album}));
         }
         "albumsDone" => emit(json!({"albumsDone":true})),
+        "filesReady" => emit(json!({"filesReady":true,"only":id=="only"})),
+        "directory" => {
+            let bytes = to_bytes(body, 16_000_000)
+                .await
+                .map_err(|_| S::PAYLOAD_TOO_LARGE)?;
+            let listing: Value = serde_json::from_slice(&bytes).map_err(|_| S::BAD_REQUEST)?;
+            if !listing["name"].is_string()
+                || !listing["items"].as_array().is_some_and(|rows| {
+                    rows.iter().all(|row| {
+                        row["id"].is_string()
+                            && row["name"].is_string()
+                            && row["folder"].is_boolean()
+                            && row["size"].is_u64()
+                    })
+                })
+            {
+                return Err(S::BAD_REQUEST);
+            }
+            emit(json!({"directory":listing}));
+        }
+        "fileAccepted" | "fileError" => {
+            s.outgoing.lock().unwrap().remove(&id);
+            emit(
+                json!({"transfer":id,"result":if op=="fileAccepted" {"Saved on iPhone"} else {"Transfer failed"}}),
+            );
+        }
         "ready" => emit(json!({"ready":true,"masters":id=="master"})),
         "bye" => {
             emit(json!({"offline":true}));
@@ -278,7 +326,7 @@ async fn handle(
         }
         "declined" => {
             s.outgoing.lock().unwrap().remove(&id);
-            emit(json!({"notice":"Transfer declined on iPhone"}))
+            emit(json!({"transfer":id,"result":"Declined","notice":"Transfer declined on iPhone"}))
         }
         "fetch" => {
             let p = s
@@ -290,9 +338,22 @@ async fn handle(
                 .ok_or(S::NOT_FOUND)?;
             let f = tokio::fs::File::open(p).await.map_err(|_| S::NOT_FOUND)?;
             let len = f.metadata().await.map_err(|_| S::NOT_FOUND)?.len();
+            let mut count = 0u64;
+            let mut tick = std::time::Instant::now();
+            let stream = ReaderStream::with_capacity(f, 256 * 1024).inspect_ok(move |chunk| {
+                count += chunk.len() as u64;
+                if count == len || tick.elapsed().as_millis() >= 200 {
+                    tick = std::time::Instant::now();
+                    *s.last_seen.lock().unwrap() = Some(tick);
+                    send(
+                        &s.proxy,
+                        json!({"transfer":id,"progress":count*100/len.max(1)}),
+                    );
+                }
+            });
             return Ok((
                 [("Content-Length", len.to_string())],
-                Body::from_stream(ReaderStream::new(f)),
+                Body::from_stream(stream),
             )
                 .into_response());
         }
@@ -312,7 +373,8 @@ async fn handle(
                 .map_err(|_| S::INTERNAL_SERVER_ERROR)?;
             emit(json!({"image":id,"mode":op}));
         }
-        "original" | "movie" | "master" => {
+        "original" | "movie" | "master" | "document" => {
+            let document = op == "document";
             let name = headers
                 .get("x-name")
                 .and_then(|v| STANDARD.decode(v.as_bytes()).ok())
@@ -322,11 +384,13 @@ async fn handle(
                 .get("content-length")
                 .and_then(|v| v.to_str().ok())
                 .and_then(|v| v.parse::<u64>().ok())
-                .filter(|n| *n > 0 && *n <= 200_000_000_000)
+                .filter(|n| (document || *n > 0) && *n <= 200_000_000_000)
                 .ok_or(S::BAD_REQUEST)?;
             let movie = op == "movie";
             let master = op == "master";
-            let dir = if movie || master {
+            let dir = if document {
+                library::downloads()
+            } else if movie || master {
                 s.cache.clone()
             } else {
                 s.folder.clone()
@@ -346,6 +410,10 @@ async fn handle(
                 name
             };
             let target_name = name.clone();
+            let key = id.clone();
+            if document {
+                emit(json!({"transfer":id,"name":name,"incoming":true,"progress":0}));
+            }
             let mut received = 0u64;
             let mut update = std::time::Instant::now();
             let progress = s.clone();
@@ -358,18 +426,32 @@ async fn handle(
                             *progress.last_seen.lock().unwrap() = Some(update);
                             send(
                                 &progress.proxy,
-                                json!({"percent":received*100/len,"movie":movie,"master":master}),
+                                if document {json!({"transfer":key,"progress":received*100/len.max(1)})} else {json!({"percent":received*100/len,"movie":movie,"master":master})},
                             );
                         }
                     })
                     .map_err(std::io::Error::other),
             ));
-            let saved =
-                tokio::task::spawn_blocking(move || library::save(&dir, &name, &mut reader, len))
-                    .await
-                    .map_err(|_| S::INTERNAL_SERVER_ERROR)?
-                    .map_err(|_| S::UNPROCESSABLE_ENTITY)?;
-            if master {
+            let saved = tokio::task::spawn_blocking(move || {
+                if document {
+                    library::document(&dir, &name, &mut reader, len)
+                } else {
+                    library::save(&dir, &name, &mut reader, len)
+                }
+            })
+            .await
+            .map_err(|_| S::INTERNAL_SERVER_ERROR)?
+            .map_err(|_| {
+                if document {
+                    emit(json!({"transfer":id,"result":"Could not save file"}));
+                }
+                S::UNPROCESSABLE_ENTITY
+            })?;
+            if document {
+                emit(
+                    json!({"transfer":id,"result":"Saved in Downloads","name":saved.file_name().unwrap().to_string_lossy()}),
+                );
+            } else if master {
                 let target = s.cache.join(&target_name);
                 if saved != target {
                     tokio::fs::rename(saved, target)

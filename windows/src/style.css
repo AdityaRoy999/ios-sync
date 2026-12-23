@@ -1507,3 +1507,124 @@ body[data-sidebar="closed"] #sidebar {
     backdrop-filter: none;
   }
 }
+
+#documents {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  padding: 0 var(--pad) 14px;
+  gap: 12px;
+}
+.fileActions,
+.docHead,
+.docRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.fileActions {
+  position: absolute;
+  right: var(--pad);
+  top: -61px;
+}
+.fileActions .icon,
+.docRow .icon {
+  width: 18px;
+  height: 18px;
+}
+.docHead h2 {
+  font-size: 16px;
+  letter-spacing: -0.025em;
+  margin: 0 auto 0 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.docHead .circle {
+  flex-shrink: 0;
+}
+#fileSearch {
+  width: 100%;
+  min-width: 0;
+  outline: none;
+  user-select: text;
+  font-size: 13px;
+}
+#fileRows,
+#fileLog {
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #ffffff40 transparent;
+}
+#fileLog {
+  max-height: 140px;
+  background: #ffffff09;
+  border-radius: 18px;
+  flex-shrink: 0;
+}
+.docRow {
+  min-height: 46px;
+  padding: 0 15px;
+  width: 100%;
+  border-radius: 14px;
+  font-size: 13px;
+  text-align: left;
+}
+.docRow strong {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+.docRow span,
+#fileHint {
+  color: var(--muted);
+  font-size: 12px;
+}
+.docRow .icon:first-child,
+#fileEmpty .icon {
+  color: #8bc4ff;
+}
+.docRow progress {
+  width: 100px;
+  height: 6px;
+  accent-color: var(--blue);
+}
+#fileEmpty {
+  margin: auto;
+  text-align: center;
+  max-width: 370px;
+}
+#fileEmpty > .icon {
+  height: 56px;
+  width: 56px;
+  margin: 0 auto 14px;
+}
+#fileEmpty h2 {
+  font-weight: 580;
+  margin-bottom: 8px;
+  letter-spacing: -0.03em;
+}
+#fileEmpty p {
+  color: var(--muted);
+  line-height: 1.6;
+  margin-bottom: 18px;
+}
+#fileHint {
+  margin-top: auto;
+  text-align: center;
+}
+@media (max-height: 670px) {
+  .fileActions {
+    top: -54px;
+  }
+  #sidebar nav {
+    margin-top: 10px;
+  }
+  #sidebar nav button {
+    margin-bottom: 0;
+  }
+}

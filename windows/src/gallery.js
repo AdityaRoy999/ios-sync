@@ -3,7 +3,9 @@ const $ = (id) => document.getElementById(id);
 const send = (op, ids = []) =>
   window.ipc.postMessage(JSON.stringify({ op, ids }));
 const src = "http://luma.localhost/";
-const tabs = [...document.querySelectorAll("[data-tab]")];
+const tabs = [...document.querySelectorAll("[data-tab]")].sort(
+  (a, b) => a.dataset.tab - b.dataset.tab,
+);
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 const svg = (name) =>
   '<svg class="icon" aria-hidden="true"><use href="#solar-' +
@@ -230,6 +232,7 @@ function notice(msg) {
   timer = setTimeout(() => ($("toast").hidden = true), 4200);
 }
 function receive(v) {
+  if (receiveFileEvent(v)) return;
   if (v.percent !== undefined)
     notice(
       (v.master
@@ -285,6 +288,7 @@ function receive(v) {
     notice("Offline library cleared");
   }
   if (v.offline) {
+    resetDocuments();
     idle = online = ready = false;
     requested.clear();
     pending.clear();
@@ -425,8 +429,12 @@ function counts() {
   );
 }
 function switchTab(i) {
+  if (tabs[i].disabled) i = 4;
   const change = tab !== i;
   tab = i;
+  window.ipc.postMessage(JSON.stringify({ op: "fileTab", active: i === 4 }));
+  $("drop").textContent =
+    i === 4 ? "Send to iPhone Files" : "Drop to send to iPhone";
   setAlbum("");
   selected.clear();
   anchor = null;
@@ -435,14 +443,19 @@ function switchTab(i) {
   if (saved()) send("scan");
   render();
   if (change) {
-    const surface = $("welcome").hidden ? $("library") : $("instruction");
+    const surface =
+      tab === 4
+        ? $("documents")
+        : $("welcome").hidden
+          ? $("library")
+          : $("instruction");
     sheetMotion(surface, (p) => "translateY(" + (1 - p) * 4 + "px)", 180, 0.68);
   }
 }
 function render() {
   counts();
   tabs.forEach((b, i) => {
-    const label = ["Library", "Photos", "Videos", "Saved"][i];
+    const label = ["Library", "Photos", "Videos", "Saved", "Files"][i];
     const count = b.querySelector("b").textContent;
     b.title = label + (count ? " · " + count : "");
     b.setAttribute("aria-label", b.title);
@@ -452,11 +465,13 @@ function render() {
   });
   $("device").classList.toggle("connected", online);
   if (highlighted !== tab) alignTab(highlighted !== -1);
-  $("title").textContent = ["Library", "Photos", "Videos", "Saved"][tab];
+  $("title").textContent = ["Library", "Photos", "Videos", "Saved", "Files"][
+    tab
+  ];
   $("state").textContent = idle
     ? "Sync paused"
     : online
-      ? ready
+      ? ready || filesReady
         ? "Connected"
         : "Indexing…"
       : "Disconnected";
@@ -465,10 +480,16 @@ function render() {
   $("linkBtn").title = $("state").textContent + " · " + action;
   $("linkBtn").setAttribute("aria-label", action);
   $("linkBtn").innerHTML = svg(online ? "power" : "add-circle");
-  $("welcome").hidden = online || saved() || !!remote.length;
+  $("documents").hidden = tab !== 4;
+  $("welcome").hidden = online || saved() || tab === 4 || !!remote.length;
   document.body.classList.toggle("scenic", !$("welcome").hidden);
   $("info").hidden = !$("welcome").hidden;
   $("help").hidden = online || !!remote.length;
+  if (tab === 4) {
+    $("library").hidden = $("help").hidden = $("tools").hidden = true;
+    renderDocuments();
+    return;
+  }
   $("refresh").title =
     (!online || idle) && !saved() ? "Pair iPhone" : "Refresh";
   $("refresh").setAttribute("aria-label", $("refresh").title);
@@ -1003,6 +1024,7 @@ document.onkeydown = (e) => {
     $("toggle").click();
     return;
   }
+  if (tab === 4) return;
   if ($("viewer").open) {
     if (playbackKeys(e)) return;
     if (e.key === "ArrowRight") show(position + 1);
@@ -1271,6 +1293,7 @@ albumList.onclick = (e) => {
   const row = e.target.closest('[role="option"]');
   if (row) chooseAlbum(row.dataset.key);
 };
+initDocuments();
 initControls();
 render();
 send("restore");
