@@ -208,7 +208,12 @@ fn main() {
     let (tx, rx) =
         std::sync::mpsc::channel::<(wry::http::Request<Vec<u8>>, wry::RequestAsyncResponder)>();
     let rx = Arc::new(Mutex::new(rx));
-    for _ in 0..4 {
+    // Reserve separate workers for full images, video ranges and phone cache hits.
+    // A screen of local FFmpeg jobs must not block playback.
+    let (thumb_tx, thumb_rx) = std::sync::mpsc::channel();
+    let thumb_rx = Arc::new(Mutex::new(thumb_rx));
+    for worker in 0..6 {
+        let rx = if worker < 2 { &rx } else { &thumb_rx };
         let media_index = transfers.clone();
         let (rx, idx, cache) = (rx.clone(), index.clone(), cache.clone());
         thread::spawn(move || {
@@ -282,7 +287,12 @@ fn main() {
     let mut context = wry::WebContext::new(Some(base.join("WebView")));
     let web = WebViewBuilder::new_with_web_context(&mut context)
         .with_asynchronous_custom_protocol("luma".into(), move |_, req, r| {
-            let _ = tx.send((req, r));
+            let sender = if req.uri().path().starts_with("/thumb/") {
+                &thumb_tx
+            } else {
+                &tx
+            };
+            let _ = sender.send((req, r));
         })
         .with_ipc_handler(move |m| {
             if let Ok(v) = serde_json::from_str(m.body()) {
@@ -657,33 +667,9 @@ fn main() {
                             }
                         });
                     }
-                    "warm" => {
+                    "warm" | "master" | "thumb" | "preview" | "movie" | "original" | "refresh" => {
                         if let Some(s) = session.as_ref().filter(|_| paired) {
-                            let mut queue = s.pending.lock().unwrap();
-                            queue.extend(ids.into_iter().map(|id| json!({"op":"thumb","id":id})));
-                        }
-                    }
-                    "master" | "thumb" | "preview" | "movie" | "original" | "refresh" => {
-                        if let Some(s) = session.as_ref().filter(|_| paired) {
-                            if v["op"] == "master" {
-                                s.pending
-                                    .lock()
-                                    .unwrap()
-                                    .retain(|job| job["op"] != "master");
-                            }
-                            if v["op"] == "refresh" {
-                                s.pending.lock().unwrap().retain(|a| a["op"] != "thumb");
-                                s.queue(json!({"op":"refresh"}));
-                            }
-                            if v["op"] == "thumb" {
-                                s.pending.lock().unwrap().retain(|job| {
-                                    job["op"] != "thumb"
-                                        || !ids.contains(&job["id"].as_str().unwrap_or_default())
-                                });
-                            }
-                            for id in ids.into_iter().rev() {
-                                s.queue(json!({"op":v["op"],"id":id}));
-                            }
+                            s.pending.submit(v["op"].as_str().unwrap(), ids);
                         }
                     }
                     _ => {}

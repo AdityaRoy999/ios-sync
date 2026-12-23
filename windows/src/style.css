@@ -10,6 +10,7 @@
   --muted: #aaaab2;
   --panel: clamp(198px, 19vw, 244px);
   --pad: 14px;
+  --header-row: 44px;
   --offset: calc(var(--panel) + 14px);
   --timing: cubic-bezier(0.2, 0.7, 0.22, 1);
 }
@@ -132,7 +133,7 @@ aside.glass {
   inset: 14px auto 14px 14px;
   width: var(--panel);
   border-radius: 22px;
-  padding: 14px 10px 11px;
+  padding: 0 10px 11px;
   display: flex;
   flex-direction: column;
   background-color: #1c1c20d9;
@@ -150,7 +151,8 @@ aside.glass {
   font-size: 20px;
   letter-spacing: -0.035em;
   font-weight: 650;
-  margin: 7px 9px 9px;
+  margin: 0 9px 9px;
+  min-height: var(--header-row);
 }
 .brand img {
   border-radius: 10px;
@@ -282,9 +284,9 @@ header,
   align-items: center;
 }
 header {
-  padding: 0 var(--pad);
+  padding: var(--pad) var(--pad) 18px;
   gap: 15px;
-  min-height: 86px;
+  height: calc(var(--pad) + var(--header-row) + 18px);
   flex: none;
 }
 h1 {
@@ -297,10 +299,20 @@ h1 {
   min-width: 0;
 }
 #info {
-  margin-top: 3px;
+  margin-top: 1px;
+  line-height: 16px;
+}
+.heading h1 {
+  line-height: 27px;
+}
+header #toggle,
+header .fileActions button {
+  height: var(--header-row);
+}
+header #toggle {
+  width: var(--header-row);
 }
 .scenic header {
-  min-height: 80px;
   text-shadow: 0 2px 16px #0005;
 }
 .scenic header .glass {
@@ -1086,9 +1098,6 @@ dialog::backdrop {
   #device {
     padding-block: 10px 3px;
   }
-  header {
-    min-height: 72px;
-  }
   .sheet.glass {
     padding-block: 24px;
   }
@@ -1542,11 +1551,6 @@ body[data-sidebar="closed"] #sidebar {
   align-items: center;
   gap: 12px;
 }
-.fileActions {
-  position: absolute;
-  right: var(--pad);
-  top: -61px;
-}
 .fileActions .icon,
 .docRow .icon {
   width: 18px;
@@ -1636,9 +1640,6 @@ body[data-sidebar="closed"] #sidebar {
   text-align: center;
 }
 @media (max-height: 670px) {
-  .fileActions {
-    top: -54px;
-  }
   #sidebar nav {
     margin-top: 10px;
   }
@@ -1650,8 +1651,7 @@ body[data-sidebar="closed"] #sidebar {
   }
 }
 
-.directMode > :is(.docHead, #fileHint, #fileEmpty, #fileRows),
-.directMode #sendFiles {
+.directMode > :is(.docHead, #fileHint, #fileEmpty, #fileRows) {
   display: none;
 }
 #direct,

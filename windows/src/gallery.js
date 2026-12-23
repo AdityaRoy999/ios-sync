@@ -188,7 +188,7 @@ function prefetch() {
     backgroundTimer = null;
     if (!online || !ready) return;
     const ids = [];
-    while (pending.size < 24 && cursor < remote.length) {
+    while (pending.size < 36 && cursor < remote.length) {
       const id = remote[cursor++].id;
       if (images.has("thumb" + id) || requested.has(id)) continue;
       requested.add(id);
@@ -197,7 +197,7 @@ function prefetch() {
     }
     if (ids.length) send("warm", ids);
     statusLine();
-  }, 40);
+  }, 16);
 }
 function statusLine() {
   const x = items[firstVisible];
@@ -530,7 +530,8 @@ function render() {
   $("linkBtn").title = $("state").textContent + " · " + action;
   $("linkBtn").setAttribute("aria-label", action);
   $("linkBtn").innerHTML = svg(online ? "power" : "add-circle");
-  $("documents").hidden = tab < 4;
+  $("documents").hidden = $("fileActions").hidden = tab < 4;
+  $("sendFiles").hidden = tab !== 4;
   $("welcome").hidden = online || saved() || tab >= 4 || !!remote.length;
   document.body.classList.toggle("scenic", !$("welcome").hidden);
   $("info").hidden = !$("welcome").hidden;
@@ -563,7 +564,7 @@ function render() {
       (tab === 0 || saved() || x.video === (tab === 2)) &&
       (!album || album.ids.has(x.id)) &&
       (rangeStart === null || (x.time >= rangeStart && x.time < rangeEnd)) &&
-      x.name.toLowerCase().includes(q),
+      (!q || x.name.toLowerCase().includes(q)),
   );
   if (oldest) items.reverse();
   const empty = $("empty");

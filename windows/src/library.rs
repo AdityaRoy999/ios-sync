@@ -198,7 +198,7 @@ pub fn master_path(dir: &Path, key: &str) -> Option<PathBuf> {
 
 // Decode HEIF and RAW at native dimensions using the installed Windows codecs.
 // Only the display surface is converted. The original resource stays untouched.
-fn decoded_png(path: &Path) -> windows::core::Result<Vec<u8>> {
+fn decode_image(path: &Path, thumbnail: bool) -> windows::core::Result<Vec<u8>> {
     use windows::{
         Graphics::Imaging::*,
         Storage::{FileAccessMode, StorageFile, Streams::*},
@@ -216,17 +216,38 @@ fn decoded_png(path: &Path) -> windows::core::Result<Vec<u8>> {
         .join()?;
     let input = file.OpenAsync(FileAccessMode::Read)?.join()?;
     let decoder = BitmapDecoder::CreateAsync(&input)?.join()?;
+    let transform = BitmapTransform::new()?;
+    if thumbnail {
+        let (w, h) = (decoder.PixelWidth()?, decoder.PixelHeight()?);
+        let edge = w.max(h) as u64;
+        if edge > 420 {
+            transform.SetScaledWidth(((w as u64 * 420 / edge) as u32).max(1))?;
+            transform.SetScaledHeight(((h as u64 * 420 / edge) as u32).max(1))?;
+        }
+    }
     let pixels = decoder
         .GetSoftwareBitmapTransformedAsync(
             BitmapPixelFormat::Bgra8,
-            BitmapAlphaMode::Straight,
-            &BitmapTransform::new()?,
+            if thumbnail {
+                BitmapAlphaMode::Ignore
+            } else {
+                BitmapAlphaMode::Straight
+            },
+            &transform,
             ExifOrientationMode::RespectExifOrientation,
             ColorManagementMode::ColorManageToSRgb,
         )?
         .join()?;
     let stream = InMemoryRandomAccessStream::new()?;
-    let encoder = BitmapEncoder::CreateAsync(BitmapEncoder::PngEncoderId()?, &stream)?.join()?;
+    let encoder = BitmapEncoder::CreateAsync(
+        if thumbnail {
+            BitmapEncoder::JpegEncoderId()?
+        } else {
+            BitmapEncoder::PngEncoderId()?
+        },
+        &stream,
+    )?
+    .join()?;
     encoder.SetSoftwareBitmap(&pixels)?;
     encoder.FlushAsync()?.join()?;
     let len = stream.Size()? as u32;
@@ -237,6 +258,16 @@ fn decoded_png(path: &Path) -> windows::core::Result<Vec<u8>> {
     let mut bytes = vec![0; len as usize];
     DataReader::FromBuffer(&buffer)?.ReadBytes(&mut bytes)?;
     Ok(bytes)
+}
+
+fn cache_tile(file: &Path, bytes: &[u8]) {
+    let tmp = file.with_extension(format!("{}.part", crate::link::random()));
+    if fs::write(&tmp, bytes)
+        .and_then(|_| fs::rename(&tmp, file))
+        .is_err()
+    {
+        let _ = fs::remove_file(tmp);
+    }
 }
 
 pub fn media(req: &Request<Vec<u8>>, idx: &Index, cache: &Path) -> io::Result<Response<Vec<u8>>> {
@@ -292,12 +323,30 @@ pub fn media(req: &Request<Vec<u8>>, idx: &Index, cache: &Path) -> io::Result<Re
             .body(buf)
             .unwrap());
     }
+    let executable = Path::new(r"C:\ffmpeg\ffmpeg.exe");
     let small = mode == "thumb";
     let file = cache.join(format!("{id}.jpg"));
-    let buf = if small && file.exists() {
-        fs::read(file)?
-    } else {
-        let executable = Path::new(r"C:\ffmpeg\ffmpeg.exe");
+    if small {
+        if let Ok(bytes) = fs::read(&file) {
+            if bytes.starts_with(&[0xff, 0xd8]) && bytes.ends_with(&[0xff, 0xd9]) {
+                return Ok(res
+                    .header("Content-Type", "image/jpeg")
+                    .body(bytes)
+                    .unwrap());
+            }
+        }
+        if !executable.is_file()
+            && kind(&p) == Some(false)
+            && let Ok(bytes) = decode_image(&p, true)
+        {
+            cache_tile(&file, &bytes);
+            return Ok(res
+                .header("Content-Type", "image/jpeg")
+                .body(bytes)
+                .unwrap());
+        }
+    }
+    let buf = {
         if (!small || !executable.is_file()) && kind(&p) == Some(false) {
             let mime = match p
                 .extension()
@@ -313,7 +362,7 @@ pub fn media(req: &Request<Vec<u8>>, idx: &Index, cache: &Path) -> io::Result<Re
                 "avif" => "image/avif",
                 "bmp" => "image/bmp",
                 _ => {
-                    if let Ok(bytes) = decoded_png(&p) {
+                    if let Ok(bytes) = decode_image(&p, false) {
                         return Ok(res.header("Content-Type", "image/png").body(bytes).unwrap());
                     }
                     return Err(fail());
@@ -323,21 +372,51 @@ pub fn media(req: &Request<Vec<u8>>, idx: &Index, cache: &Path) -> io::Result<Re
         }
         let size = "420";
         let output=Command::new(executable).creation_flags(0x08000000)
- .args(["-nostdin","-v","error","-threads","2","-protocol_whitelist","file,pipe","-format_whitelist","mov,mp4,m4a,3gp,3g2,mj2,image2,jpeg_pipe,png_pipe,webp_pipe,tiff_pipe,bmp_pipe,gif,avi,matroska,webm,heif,avif","-i"]).arg(p)
+ .args(["-nostdin","-v","error","-threads","2","-protocol_whitelist","file,pipe","-format_whitelist","mov,mp4,m4a,3gp,3g2,mj2,image2,jpeg_pipe,png_pipe,webp_pipe,tiff_pipe,bmp_pipe,gif,avi,matroska,webm,heif,avif","-i"]).arg(&p)
  .args(["-frames:v","1","-vf",&format!("scale=w='min({size},iw)':h='min({size},ih)':force_original_aspect_ratio=decrease"),"-q:v","2","-f","image2pipe","-vcodec","mjpeg","pipe:1"]).output()?;
-        if output.stdout.is_empty() {
-            return Err(fail());
-        }
+        let bytes = if output.stdout.is_empty() {
+            if !small || kind(&p) != Some(false) {
+                return Err(fail());
+            }
+            decode_image(&p, true).map_err(|_| fail())?
+        } else {
+            output.stdout
+        };
         if small {
-            let _ = fs::write(file, &output.stdout);
+            cache_tile(&file, &bytes);
         }
-        output.stdout
+        bytes
     };
     Ok(res.header("Content-Type", "image/jpeg").body(buf).unwrap())
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn native_thumbnail_roundtrip() {
+        let dir = std::env::temp_dir().join(crate::link::random());
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("sample.jpg");
+        let original = include_bytes!("assets/lake.jpg");
+        fs::write(&path, original).unwrap();
+        let start = std::time::Instant::now();
+        let jpeg = decode_image(&path, true).unwrap();
+        eprintln!("native JPEG thumbnail {:?}", start.elapsed());
+        assert!(jpeg.starts_with(&[0xff, 0xd8]) && jpeg.ends_with(&[0xff, 0xd9]));
+        assert!(jpeg.len() < original.len());
+        let id = "123456789abcdef0";
+        cache_tile(&dir.join(format!("{id}.jpg")), &jpeg);
+        let index = Index::default();
+        index.write().unwrap().insert(id.to_string(), path.clone());
+        let req = Request::builder()
+            .uri(format!("/thumb/{id}"))
+            .body(Vec::new())
+            .unwrap();
+        assert_eq!(media(&req, &index, &dir).unwrap().body(), &jpeg);
+        assert_eq!(fs::read(path).unwrap(), original);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn master_bytes_and_paths() {
         let d = std::env::temp_dir().join(crate::link::random());

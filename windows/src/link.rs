@@ -51,7 +51,7 @@ pub struct Link {
     pub proxy: Proxy,
     pub folder: PathBuf,
     pub cache: PathBuf,
-    pub pending: Mutex<VecDeque<Value>>,
+    pub pending: WorkQueue,
     pub outgoing: Mutex<HashMap<String, PathBuf>>,
     pub stop: axum_server::Handle,
     pub last_seen: Mutex<Option<std::time::Instant>>,
@@ -61,15 +61,100 @@ pub fn random() -> String {
     getrandom::fill(&mut b).unwrap();
     b.iter().map(|v| format!("{v:02x}")).collect()
 }
+#[derive(Default)]
+struct Lanes {
+    interactive: VecDeque<Value>,
+    thumbnails: VecDeque<Value>,
+}
+
+#[derive(Default)]
+pub struct WorkQueue {
+    lanes: Mutex<Lanes>,
+    changed: tokio::sync::Notify,
+}
+
+impl WorkQueue {
+    fn push(&self, job: Value) {
+        let mut lanes = self.lanes.lock().unwrap();
+        if job["op"] == "thumb" {
+            lanes.thumbnails.push_front(job);
+        } else {
+            lanes.interactive.push_front(job);
+        }
+        drop(lanes);
+        self.changed.notify_waiters();
+    }
+
+    pub fn submit(&self, op: &str, ids: Vec<&str>) {
+        let mut lanes = self.lanes.lock().unwrap();
+        match op {
+            "refresh" => {
+                lanes.thumbnails.clear();
+                lanes.interactive.push_front(json!({"op":"refresh"}));
+            }
+            "warm" => lanes
+                .thumbnails
+                .extend(ids.into_iter().map(|id| json!({"op":"thumb","id":id}))),
+            "thumb" => {
+                // Promote visible tiles ahead of background work in a single pass.
+                let visible: std::collections::HashSet<_> = ids.iter().copied().collect();
+                lanes
+                    .thumbnails
+                    .retain(|job| !visible.contains(job["id"].as_str().unwrap_or_default()));
+                for id in ids.into_iter().rev() {
+                    lanes.thumbnails.push_front(json!({"op":"thumb","id":id}));
+                }
+            }
+            _ => {
+                if op == "master" {
+                    lanes.interactive.retain(|v| v["op"] != "master");
+                }
+                for id in ids.into_iter().rev() {
+                    lanes.interactive.push_front(json!({"op":op,"id":id}));
+                }
+            }
+        }
+        drop(lanes);
+        self.changed.notify_waiters();
+    }
+
+    async fn take(&self, tiles: bool, id: &str) -> Vec<Value> {
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(1450);
+        loop {
+            // Subscribe before inspecting the lanes so a simultaneous enqueue isn't lost.
+            let changed = self.changed.notified();
+            {
+                let mut lanes = self.lanes.lock().unwrap();
+                if !tiles && !lanes.interactive.is_empty() {
+                    let queue = &mut lanes.interactive;
+                    let count = if id == "1"
+                        && queue[0]["op"] == "original"
+                        && queue.get(1).is_some_and(|v| v["op"] == "original")
+                    {
+                        2
+                    } else {
+                        1
+                    };
+                    return queue.drain(..count).collect();
+                }
+                if (tiles || id == "0") && !lanes.thumbnails.is_empty() {
+                    let count = lanes
+                        .thumbnails
+                        .len()
+                        .min(if tiles && id == "3" { 3 } else { 6 });
+                    return lanes.thumbnails.drain(..count).collect();
+                }
+            }
+            if tokio::time::timeout_at(deadline, changed).await.is_err() {
+                return Vec::new();
+            }
+        }
+    }
+}
+
 impl Link {
     pub fn queue(&self, v: Value) {
-        let mut q = self.pending.lock().unwrap();
-        if v["op"] == "thumb" {
-            let pos = q.iter().position(|x| x["op"] == "thumb").unwrap_or(q.len());
-            q.insert(pos, v)
-        } else {
-            q.push_front(v)
-        }
+        self.pending.push(v);
     }
     pub fn run(self: Arc<Self>) -> Result<(), Box<dyn std::error::Error>> {
         let ip = pairing_ip().ok_or("Connect Windows to a private Wi-Fi network.")?;
@@ -224,35 +309,8 @@ async fn handle(
     *s.last_seen.lock().unwrap() = Some(std::time::Instant::now());
     match op.as_str() {
         "poll" | "tiles" => {
-            // v1.0.3 polls /poll/0 for all operations. New clients dedicate
-            // a separate worker to /tiles so decoding never stalls user input.
-            for _ in 0..60 {
-                let mut jobs = vec![];
-                {
-                    let mut q = s.pending.lock().unwrap();
-                    let tiles = op == "tiles";
-                    let legacy = !tiles && id == "0";
-                    if let Some(pos) = q
-                        .iter()
-                        .position(|job| legacy || (job["op"] == "thumb") == tiles)
-                    {
-                        let first = q.remove(pos).unwrap();
-                        let batch = first["op"] == "thumb";
-                        jobs.push(first);
-                        while batch
-                            && jobs.len() < 6
-                            && q.get(pos).is_some_and(|j| j["op"] == "thumb")
-                        {
-                            jobs.push(q.remove(pos).unwrap());
-                        }
-                    }
-                }
-                if !jobs.is_empty() {
-                    return Ok(Json(jobs).into_response());
-                }
-                tokio::time::sleep(Duration::from_millis(24)).await;
-            }
-            return Ok(Json(json!([])).into_response());
+            let jobs = s.pending.take(op == "tiles", &id).await;
+            return Ok(Json(jobs).into_response());
         }
         "list" => {
             let b = to_bytes(body, 4_000_000)
@@ -477,4 +535,47 @@ async fn handle(
         _ => return Err(S::NOT_FOUND),
     }
     Ok(S::OK.into_response())
+}
+
+#[cfg(test)]
+mod dispatch_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn wake_waiting_consumers_without_crossing_lanes() {
+        let queue = Arc::new(WorkQueue::default());
+        let a = queue.clone();
+        let b = queue.clone();
+        let tiles = tokio::spawn(async move { a.take(true, "3").await });
+        let user = tokio::spawn(async move { b.take(false, "1").await });
+        tokio::task::yield_now().await;
+        queue.submit("warm", vec!["a", "b", "c", "d"]);
+        queue.submit("master", vec!["preview"]);
+        assert_eq!(tiles.await.unwrap().len(), 3);
+        assert_eq!(user.await.unwrap()[0]["id"], "preview");
+        assert_eq!(queue.take(true, "6").await[0]["id"], "d");
+    }
+
+    #[tokio::test]
+    async fn priority_legacy_and_batch_boundaries() {
+        let queue = WorkQueue::default();
+        queue.submit("warm", vec!["a", "b", "c"]);
+        queue.submit("thumb", vec!["b", "x"]);
+        queue.submit("original", vec!["1", "2", "3"]);
+        queue.submit("master", vec!["old"]);
+        queue.submit("master", vec!["new"]);
+        assert_eq!(queue.take(false, "0").await[0]["id"], "new");
+        let originals = queue.take(false, "1").await;
+        assert_eq!(originals.len(), 2);
+        assert_eq!(originals[1]["id"], "2");
+        assert_eq!(queue.take(false, "1").await[0]["id"], "3");
+        let tiles = queue.take(false, "0").await;
+        assert_eq!(
+            tiles
+                .iter()
+                .map(|t| t["id"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["b", "x", "a", "c"]
+        );
+    }
 }

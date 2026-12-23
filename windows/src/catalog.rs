@@ -41,6 +41,20 @@ fn restore(dir: &Path) -> io::Result<Value> {
                 continue;
             }
         } else if let Some(key) = name.strip_suffix(".jpg") {
+            // Local thumbnails are keyed by path, length and modification time.
+            // They aren't iPhone catalog IDs. Keep recent ones across restarts.
+            let local = key.strip_prefix("transfer").unwrap_or(key);
+            if local.len() == 16
+                && local.bytes().all(|b| b.is_ascii_hexdigit())
+                && entry
+                    .metadata()
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|mtime| mtime.elapsed().ok())
+                    .is_some_and(|age| age.as_secs() < 30 * 86400)
+            {
+                continue;
+            }
             if key
                 .strip_prefix("thumb")
                 .or_else(|| key.strip_prefix("preview"))
@@ -93,6 +107,8 @@ mod tests {
         for file in [
             "thumbA.jpg",
             "thumbB.jpg",
+            "0123456789abcdef.jpg",
+            "transferfedcba9876543210.jpg",
             "unfinished.part",
             "masterA.heic",
             "masterB.mov",
@@ -105,6 +121,8 @@ mod tests {
         assert_eq!(v["files"], json!(["A.heic"]));
         assert!(!dir.join("masterB.mov").exists());
         assert!(!dir.join("thumbB.jpg").exists());
+        assert!(dir.join("0123456789abcdef.jpg").exists());
+        assert!(dir.join("transferfedcba9876543210.jpg").exists());
         assert!(!dir.join("unfinished.part").exists());
         fs::remove_dir_all(dir).unwrap();
     }

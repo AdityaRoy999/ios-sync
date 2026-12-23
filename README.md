@@ -12,6 +12,12 @@ Transfer files in either direction and browse the photos and videos on an iPhone
 https://raw.githubusercontent.com/AdityaRoy999/ios-sync/main/source.json
 ```
 
+## Sync performance
+
+Windows 0.7.0 separates gallery previews and video reads from thumbnail generation. Local thumbnails are keyed by file path, length and modification time. At startup, Luma discards local thumbnails older than 30 days. Clear cache also removes them. Your original files are unchanged.
+
+The updated iPhone companion prepares the next catalog page while the current one uploads. It processes up to six thumbnail requests and up to two selected Photos originals at a time. Keep Luma open and leave room for temporary originals on your iPhone.
+
 ## Send/Receive
 
 Use Windows 0.6.0 and the latest SideStore build. Choose **Send/Receive** on both devices, click **Pair iPhone** on Windows and scan the code in Luma. This mode skips library indexing and folder sharing.
