@@ -73,8 +73,7 @@ button:disabled {
   opacity: 0.4;
   cursor: default;
 }
-:focus-visible,
-.searchbox:focus-within {
+:focus-visible {
   outline: 2px solid #77b9ff;
   outline-offset: 3px;
 }
@@ -324,6 +323,9 @@ h1 {
   padding: 0 12px;
   width: clamp(135px, 16vw, 260px);
   color: #c9c9ce;
+}
+.searchbox:focus-within .icon {
+  color: white;
 }
 .searchbox .icon {
   width: 17px;
