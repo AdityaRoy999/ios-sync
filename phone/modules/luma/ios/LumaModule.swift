@@ -10,9 +10,49 @@ public final class LumaModule: Module {
 
   public func definition() -> ModuleDefinition {
     Name("LumaBridge")
-    AsyncFunction("connect") { (qr: String, files: Bool) async throws -> Int in
-      try await self.library.connect(qr,files:files)
+    AsyncFunction("connect") { (qr: String, files: Bool, quick: Bool) async throws -> Int in
+      try await self.library.connect(qr,files:files || quick,quick:quick)
     }
+    AsyncFunction("discard") { (id: String) async in
+      await self.library.discard(id)
+    }
+    AsyncFunction("sendItem") { (id: String) async throws -> Bool in
+      try await self.library.sendItem(id)
+      return true
+    }
+    AsyncFunction("stage") { (media: Bool, promise: Promise) in
+      guard let host = self.appContext?.utilities?.currentViewController(),
+            self.documents == nil, self.picker == nil else {
+        promise.reject("PICKER", "Unable to present picker.")
+        return
+      }
+      let finish: ([TransferItem]) -> Void = { [weak self] items in
+        guard let self else { return }
+        self.documents = nil
+        self.picker = nil
+        Task { promise.resolve(await self.library.stage(items)) }
+      }
+      if media {
+        var config = PHPickerConfiguration()
+        config.selectionLimit = 0
+        config.filter = .any(of: [.images, .videos])
+        config.preferredAssetRepresentationMode = .current
+        let picker = PHPickerViewController(configuration:config)
+        let delegate = PickerDelegate { results in
+          finish(results.map { TransferItem.media($0.itemProvider) })
+        }
+        self.picker = delegate
+        picker.delegate = delegate
+        host.present(picker, animated:true)
+      } else {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes:[.item],asCopy:false)
+        picker.allowsMultipleSelection = true
+        let delegate = DocumentDelegate { urls in finish(urls.map { TransferItem.file($0) }) }
+        self.documents = delegate
+        picker.delegate = delegate
+        host.present(picker,animated:true)
+      }
+    }.runOnQueue(.main)
     AsyncFunction("pickDocuments") { (folder: Bool, promise: Promise) in
       guard let host=self.appContext?.utilities?.currentViewController(), self.documents == nil else {
         promise.reject("PICKER","Unable to open Files.")
@@ -59,7 +99,7 @@ public final class LumaModule: Module {
       let vc = PHPickerViewController(configuration:config)
       let delegate = PickerDelegate { [weak self] ids in
         self?.picker = nil
-        promise.resolve(ids)
+        promise.resolve(ids.compactMap(\.assetIdentifier))
       }
       self.picker = delegate
       vc.delegate = delegate
@@ -71,11 +111,11 @@ public final class LumaModule: Module {
   }
 }
 private final class PickerDelegate: NSObject, PHPickerViewControllerDelegate {
-  let callback: ([String]) -> Void
-  init(_ callback: @escaping ([String]) -> Void) { self.callback = callback }
+  let callback: ([PHPickerResult]) -> Void
+  init(_ callback: @escaping ([PHPickerResult]) -> Void) { self.callback = callback }
   func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
     picker.dismiss(animated:true)
-    callback(results.compactMap(\.assetIdentifier))
+    callback(results)
   }
 }
 

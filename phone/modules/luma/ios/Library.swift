@@ -25,7 +25,27 @@ actor Library {
 
   private var filesOnly = false
   private let share = DocumentShare()
-  func connect(_ qr: String, files: Bool) async throws -> Int {
+  private var selections = [String: TransferItem]()
+  func stage(_ batch: [TransferItem]) -> [[String:String]] {
+    guard link != nil else { return [] }
+    return batch.map { item in
+      let id = DocumentShare.token()
+      selections[id] = item
+      return ["id":id, "name":item.name, "kind":item.kind]
+    }
+  }
+  func discard(_ id: String) { selections[id] = nil }
+  func sendItem(_ id: String) async throws {
+    guard let c = link, let item = selections[id] else { throw LinkError.missing }
+    do {
+      try await item.send(id, c)
+      selections[id] = nil
+    } catch {
+      _ = try? await c.post("fileError",id)
+      throw error
+    }
+  }
+  func connect(_ qr: String, files: Bool, quick: Bool) async throws -> Int {
     let c = try Connection(qr)
     if !files {
       guard await PHPhotoLibrary.requestAuthorization(for: .readWrite) == .authorized else { throw LinkError.access }
@@ -36,7 +56,7 @@ actor Library {
     await TransferTime.shared.start()
     thumbnails?.cancel()
     if files {
-      try await c.post("filesReady","only")
+      try await c.post("filesReady",quick ? "quick" : "only")
       return 0
     }
     thumbnails = Task { await self.loadTiles(c) }
@@ -46,6 +66,7 @@ actor Library {
   }
   func disconnect() async {
     guard let c = link else { return }
+    selections.removeAll()
     link = nil
     await share.clear()
     thumbnails?.cancel()
