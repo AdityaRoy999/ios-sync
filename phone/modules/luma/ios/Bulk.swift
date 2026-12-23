@@ -47,7 +47,13 @@ extension Connection {
   }
 
   func fetch(_ id:String) async throws -> URL {
-    let plan = try await retry {try await post("plan",id)}
+    let (plan,response) = try await retry {try await session.data(from:endpoint("plan",id))}
+    if (response as? HTTPURLResponse)?.statusCode==404 {
+      let (url,r)=try await session.download(from:endpoint("fetch",id))
+      try check(r)
+      return url
+    }
+    try check(response)
     struct Plan:Decodable { let size:Int; let version:String }
     let info=try JSONDecoder().decode(Plan.self,from:plan)
     if info.size<16777216 {

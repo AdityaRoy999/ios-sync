@@ -221,7 +221,7 @@ final class Tools: UITableViewController, VNDocumentCameraViewControllerDelegate
       var lines=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Luma//EN"]
       for event in store.events(matching:range) {
         let title=(event.title ?? "").replacingOccurrences(of:"\\",with:"\\\\").replacingOccurrences(of:"\r",with:"").replacingOccurrences(of:"\n",with:"\\n").replacingOccurrences(of:";",with:"\\;").replacingOccurrences(of:",",with:"\\,")
-        lines += ["BEGIN:VEVENT","UID:"+UUID().uuidString,"DTSTAMP:"+formatter.string(from:Date()),"DTSTART:"+formatter.string(from:event.startDate),"DTEND:"+formatter.string(from:event.endDate),"SUMMARY:"+title,"END:VEVENT"]
+        lines += ["BEGIN:VEVENT","UID:"+SHA256.hash(data:Data(((event.eventIdentifier ?? title)+formatter.string(from:event.startDate)).utf8)).map{String(format:"%02x",$0)}.joined(),"DTSTAMP:"+formatter.string(from:Date()),"DTSTART:"+formatter.string(from:event.startDate),"DTEND:"+formatter.string(from:event.endDate),"SUMMARY:"+title,"END:VEVENT"]
       }
       lines.append("END:VCALENDAR")
       try await send(Data((lines.joined(separator:"\r\n")+"\r\n").utf8),"Calendar.ics",c)

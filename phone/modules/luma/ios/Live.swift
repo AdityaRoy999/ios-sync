@@ -67,8 +67,8 @@ final class Live: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unche
         let bytes=Data(bytes:samples[0],count:Int(buffer.frameLength)*4)
         let rate=Int(format.sampleRate)
         Task { [self] in
-          defer {audio.signal()}
-          _ = try? await c.post("audio",String(rate),bytes)
+          defer {self.audio.signal()}
+          _ = try? await self.c.post("audio",String(rate),bytes)
         }
       }
       try engine.start()

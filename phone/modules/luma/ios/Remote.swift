@@ -23,7 +23,7 @@ final class Remote:UIViewController {
     pad.heightAnchor.constraint(equalTo:guide.heightAnchor,multiplier:0.38).isActive=true
     pad.layer.cornerRadius=28;pad.clipsToBounds=true;pad.backgroundColor = .secondarySystemGroupedBackground
     pad.isUserInteractionEnabled=true
-    pad.addGestureRecognizer(UIPanGestureRecognizer(target:self,action:#selector(move(_:))))
+    pad.addGestureRecognizer(UIPanGestureRecognizer(target:self,action:#selector(movePointer(_:))))
     pad.addGestureRecognizer(UITapGestureRecognizer(target:self,action:#selector(click)))
     stack.addArrangedSubview(pad)
     let field=UITextField();field.placeholder="Text to type on PC";field.borderStyle = .roundedRect
@@ -38,7 +38,7 @@ final class Remote:UIViewController {
     stack.addArrangedSubview(row)
   }
   @objc func click(){send("click","")}
-  @objc func move(_ pan:UIPanGestureRecognizer){
+  @objc func movePointer(_ pan:UIPanGestureRecognizer){
     let point=pan.translation(in:view);pan.setTranslation(.zero,in:view)
     delta.x+=point.x*2;delta.y+=point.y*2
     flush()
