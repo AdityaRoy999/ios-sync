@@ -24,12 +24,12 @@ final class Remote:UIViewController {
     stack.addArrangedSubview(hint)
     let pad=UILabel()
     pad.text="Slide to move · Tap to click";pad.textAlignment = .center
+    stack.addArrangedSubview(pad)
     pad.heightAnchor.constraint(equalTo:guide.heightAnchor,multiplier:0.38).isActive=true
     pad.layer.cornerRadius=28;pad.clipsToBounds=true;pad.backgroundColor = .secondarySystemGroupedBackground
     pad.isUserInteractionEnabled=true
     pad.addGestureRecognizer(UIPanGestureRecognizer(target:self,action:#selector(movePointer(_:))))
     pad.addGestureRecognizer(UITapGestureRecognizer(target:self,action:#selector(click)))
-    stack.addArrangedSubview(pad)
     let field=UITextField();field.placeholder="Text to type on PC";field.borderStyle = .roundedRect
     stack.addArrangedSubview(field)
     let row=UIStackView();row.distribution = .fillEqually;row.spacing=8

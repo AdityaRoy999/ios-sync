@@ -41,6 +41,10 @@ class Harness:UIResponder,UIApplicationDelegate {
           let label=menu.tableView(table,cellForRowAt:index).textLabel?.text ?? ""
           if connected && (section==0 && row<2 || section==1 && row<2 || section==2 && row==3 || section==3) {continue}
           if !connected && section==3 && row==1 {continue}
+          guard let cell=table.cellForRow(at:index),cell.isUserInteractionEnabled,
+            table.indexPathForRow(at:CGPoint(x:cell.center.x,y:cell.center.y))==index else {
+            record("FAIL row hit area "+label);return
+          }
           record("Selecting "+label)
           table.delegate?.tableView?(table,didSelectRowAt:index)
           await pause()
@@ -48,6 +52,8 @@ class Harness:UIResponder,UIApplicationDelegate {
           record("\(connected) \(label) → \(title)")
           if connected && label=="Remote & presenter" {
             guard nav.topViewController is Remote else {record("FAIL remote");return}
+            guard let stack=nav.topViewController?.view.subviews.compactMap({$0 as? UIStackView}).first,
+                  stack.arrangedSubviews.count==4,stack.arrangedSubviews[1].bounds.height>0 else {record("FAIL trackpad layout");return}
             nav.popViewController(animated:false)
           } else {
             guard menu.presentedViewController is UIAlertController else {record("FAIL alert");return}

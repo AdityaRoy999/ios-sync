@@ -28,4 +28,7 @@ for i in {1..240}; do
  sleep 1
 done
 cat "$file"
-grep -q PASS "$file"
+if ! grep -q PASS "$file"; then
+  xcrun simctl spawn "$device" log show --last 6m --predicate 'process == "ToolsSmoke" AND (messageType == error OR messageType == fault)' | tail -30 || true
+  exit 1
+fi
