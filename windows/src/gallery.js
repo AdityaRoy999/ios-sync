@@ -98,7 +98,7 @@ const sidebarSlides = new Map();
 $("toggle").onclick = () => {
   const before = captureTiles();
   const anchors = document.querySelectorAll(
-    "#sidebar, #toggle, .heading, #welcome, .filters, #dirName, #upDir, #fileEmpty, #fileHint",
+    "#sidebar, #toggle, .heading, #welcome, .filters, #dirName, #upDir, #fileEmpty, #fileHint, #quickEmpty, #quickHint",
   );
   const positions = Array.from(anchors, (el) => el.getBoundingClientRect());
   for (const animation of sidebarSlides.values()) animation.cancel();
@@ -109,7 +109,9 @@ $("toggle").onclick = () => {
   if (!reduced.matches) {
     const shifts = Array.from(anchors, (el, i) => {
       const rect = el.getBoundingClientRect();
-      return rect.width && positions[i].width ? positions[i].left - rect.left : 0;
+      return rect.width && positions[i].width
+        ? positions[i].left - rect.left
+        : 0;
     });
     anchors.forEach((el, i) => {
       if (Math.abs(shifts[i]) < 0.25) return;
@@ -440,9 +442,15 @@ function switchTab(i) {
   if (tabs[i].disabled) i = 4;
   const change = tab !== i;
   tab = i;
-  window.ipc.postMessage(JSON.stringify({ op: "fileTab", active: i === 4 }));
+  window.ipc.postMessage(
+    JSON.stringify({ op: "fileTab", active: i >= 4, quick: i === 5 }),
+  );
   $("drop").textContent =
-    i === 4 ? "Send to iPhone Files" : "Drop to send to iPhone";
+    i === 5
+      ? "Add to selection"
+      : i === 4
+        ? "Send to iPhone Files"
+        : "Drop to send to iPhone";
   setAlbum("");
   selected.clear();
   anchor = null;
@@ -452,7 +460,7 @@ function switchTab(i) {
   render();
   if (change) {
     const surface =
-      tab === 4
+      tab >= 4
         ? $("documents")
         : $("welcome").hidden
           ? $("library")
@@ -463,7 +471,14 @@ function switchTab(i) {
 function render() {
   counts();
   tabs.forEach((b, i) => {
-    const label = ["Library", "Photos", "Videos", "Saved", "Files"][i];
+    const label = [
+      "Library",
+      "Photos",
+      "Videos",
+      "Saved",
+      "Files",
+      "Send/Receive",
+    ][i];
     const count = b.querySelector("b").textContent;
     b.title = label + (count ? " · " + count : "");
     b.setAttribute("aria-label", b.title);
@@ -473,9 +488,14 @@ function render() {
   });
   $("device").classList.toggle("connected", online);
   if (highlighted !== tab) alignTab(highlighted !== -1);
-  $("title").textContent = ["Library", "Photos", "Videos", "Saved", "Files"][
-    tab
-  ];
+  $("title").textContent = [
+    "Library",
+    "Photos",
+    "Videos",
+    "Saved",
+    "Files",
+    "Send/Receive",
+  ][tab];
   $("state").textContent = idle
     ? "Sync paused"
     : online
@@ -488,12 +508,12 @@ function render() {
   $("linkBtn").title = $("state").textContent + " · " + action;
   $("linkBtn").setAttribute("aria-label", action);
   $("linkBtn").innerHTML = svg(online ? "power" : "add-circle");
-  $("documents").hidden = tab !== 4;
-  $("welcome").hidden = online || saved() || tab === 4 || !!remote.length;
+  $("documents").hidden = tab < 4;
+  $("welcome").hidden = online || saved() || tab >= 4 || !!remote.length;
   document.body.classList.toggle("scenic", !$("welcome").hidden);
   $("info").hidden = !$("welcome").hidden;
   $("help").hidden = online || !!remote.length;
-  if (tab === 4) {
+  if (tab >= 4) {
     $("library").hidden = $("help").hidden = $("tools").hidden = true;
     renderDocuments();
     return;
@@ -1032,7 +1052,7 @@ document.onkeydown = (e) => {
     $("toggle").click();
     return;
   }
-  if (tab === 4) return;
+  if (tab >= 4) return;
   if ($("viewer").open) {
     if (playbackKeys(e)) return;
     if (e.key === "ArrowRight") show(position + 1);

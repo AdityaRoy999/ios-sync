@@ -12,6 +12,15 @@ Transfer files in either direction and browse the photos and videos on an iPhone
 https://raw.githubusercontent.com/AdityaRoy999/ios-sync/main/source.json
 ```
 
+## Send/Receive
+
+Use Windows 0.6.0 and the latest SideStore build. Choose **Send/Receive** on both devices, click **Pair iPhone** on Windows and scan the code in Luma. This mode skips library indexing and folder sharing.
+
+- On iPhone, add items from **Photos & videos** and **Files** to one selection. Remove anything you don't want, then tap **Send**. Failed items remain available to retry. Windows saves incoming items in Downloads → Luma.
+- On Windows, drag individual files into **Send/Receive** or click **Choose items**. Review the list and click **Send**. Approve the batch on iPhone to save it under On My iPhone → Luma. Use the Photos tab instead to import into the Photos library.
+
+Keep both apps open. The iPhone photo picker supplies the current representation of selected media. For a Live Photo with its paired movie, use the full Photos library export.
+
 ## Transfer files over Wi-Fi
 
 Use Windows 0.5.0 and iPhone 1.0.6 or later. Keep both apps open during transfers. Select **Files** on the iPhone before scanning to pair without Photos access. If you paired in Photos mode, you can switch to Files after indexing.

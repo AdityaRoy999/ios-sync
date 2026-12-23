@@ -1649,3 +1649,136 @@ body[data-sidebar="closed"] #sidebar {
     margin-bottom: 0;
   }
 }
+
+.directMode > :is(.docHead, #fileHint, #fileEmpty, #fileRows),
+.directMode #sendFiles {
+  display: none;
+}
+#direct,
+#review {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  gap: 18px;
+}
+#quickEmpty {
+  margin: auto;
+  text-align: center;
+  max-width: 365px;
+}
+#quickEmpty h2 {
+  font-size: 23px;
+  letter-spacing: -0.035em;
+  font-weight: 620;
+}
+#quickEmpty p {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.55;
+  margin: 10px 0 22px;
+}
+.exchange {
+  margin: 0 auto 20px;
+  width: 76px;
+  height: 76px;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(150deg, #5dafff30, #68d3ff0a);
+  border-radius: 26px;
+  color: #88c5ff;
+}
+.exchange .icon {
+  width: 40px;
+  height: 40px;
+}
+#quickHint {
+  text-align: center;
+  color: var(--muted);
+  margin: 0 0 12px;
+}
+#batchList {
+  overflow: auto;
+  scrollbar-width: thin;
+  background: #ffffff08;
+  border-radius: 18px;
+}
+#batchList button {
+  background: transparent;
+  color: var(--muted);
+}
+#batchList button:hover {
+  color: white;
+  background: #ffffff10;
+}
+#fileLog .complete .icon {
+  color: #83efd5;
+}
+#fileLog .icon {
+  transition: color 240ms;
+}
+.docRow progress {
+  appearance: none;
+  background: #ffffff1c;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.docRow progress::-webkit-progress-bar {
+  background: transparent;
+}
+.docRow progress::-webkit-progress-value {
+  background: #74bcff;
+  border-radius: 4px;
+  transition: width 160ms cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .arrive {
+    animation: rowIn 235ms cubic-bezier(0.2, 0.75, 0.25, 1);
+  }
+  .moving.outgoing .icon {
+    --travel: -3px;
+  }
+  .moving .icon {
+    animation: flow 850ms ease-in-out infinite alternate;
+  }
+  .complete .icon {
+    animation: received 340ms cubic-bezier(0.22, 0.8, 0.3, 1);
+  }
+}
+@keyframes rowIn {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+@keyframes flow {
+  to {
+    translate: 0 var(--travel, 3px);
+    opacity: 0.55;
+  }
+}
+@keyframes received {
+  from {
+    scale: 0.72;
+  }
+  60% {
+    scale: 1.1;
+  }
+  to {
+    scale: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .docRow progress::-webkit-progress-value {
+    transition: none;
+  }
+}
+nav button[data-tab="5"] {
+  gap: 8px;
+}
+@media (max-width: 1060px) {
+  nav button[data-tab="5"] b {
+    display: none;
+  }
+}

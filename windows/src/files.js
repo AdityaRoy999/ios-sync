@@ -1,16 +1,79 @@
 "use strict";
 let filesReady = false,
   directory = null;
+let batch = [];
+function renderBatch() {
+  const active = online && filesReady && !idle;
+  const review = active && batch.length > 0;
+  $("quickEmpty").hidden = review;
+  $("review").hidden = !review;
+  $("quickEmpty").querySelector("h2").textContent = active
+    ? "Ready to receive"
+    : "Connect your iPhone";
+  $("quickEmpty").querySelector("p").textContent = active
+    ? "Drop photos, videos or files here. Review your selection before sending."
+    : "Choose Send/Receive in Luma on your iPhone and scan the Windows code.";
+  const start = $("quickStart");
+  start.disabled = online && !active;
+  start.innerHTML = active
+    ? svg("add-circle") + "Choose items"
+    : svg("qr-code") + (online ? "Waiting for iPhone" : "Pair iPhone");
+  $("quickHint").textContent = active
+    ? "Received items go to Downloads / Luma"
+    : "";
+  $("batchCount").textContent = batch.length + " selected";
+  $("sendBatch").disabled = !review;
+  tabs[5].querySelector("b").textContent = batch.length || "";
+}
+function updateBatch(items) {
+  const previous = new Set(batch.map((x) => x.id));
+  batch = items;
+  const rows = batch.map(({ name, id }) => {
+    const row = document.createElement("div");
+    row.className = "docRow";
+    const icon = /\.(mov|mp4|m4v|webm)$/i.test(name)
+      ? "clapperboard-play"
+      : /\.(jpg|jpeg|png|heic|webp|gif)$/i.test(name)
+        ? "gallery"
+        : "file";
+    row.innerHTML =
+      svg(icon) +
+      "<strong></strong><button class='circle'>" +
+      svg("close-circle") +
+      "</button>";
+    row.querySelector("strong").textContent = name;
+    const remove = row.querySelector("button");
+    remove.setAttribute("aria-label", "Remove " + name);
+    remove.onclick = () => send("removeItem", [id]);
+    if (!previous.has(id) && !reduced.matches && batch.length <= 60)
+      row.classList.add("arrive");
+    return row;
+  });
+  $("batchList").replaceChildren(...rows);
+  renderBatch();
+  if (tab === 5 && Boolean(previous.size) !== Boolean(batch.length)) {
+    const target = batch.length ? $("review") : $("quickEmpty");
+    if (!target.hidden)
+      sheetMotion(
+        target,
+        (p) => "translateY(" + (1 - p) * 6 + "px)",
+        235,
+        0.25,
+      );
+  }
+}
 const fileTransfers = new Map();
 function resetDocuments() {
   filesReady = false;
+  updateBatch([]);
   directory = null;
   tabs.slice(0, 3).forEach((b) => (b.disabled = false));
   tabs[4].querySelector("b").textContent = "";
   for (const entry of fileTransfers.values()) {
     if (!entry.done) {
       entry.status.textContent = "Interrupted";
-      entry.done = true;
+      entry.node.classList.remove("moving");
+      entry.bar.hidden = entry.done = true;
     }
   }
 }
@@ -18,7 +81,8 @@ function fileTransfer(v) {
   let row = fileTransfers.get(v.transfer);
   if (!row) {
     const node = document.createElement("div");
-    node.className = "docRow";
+    node.className = "docRow arrive";
+    node.classList.toggle("outgoing", !!v.outgoing);
     node.innerHTML =
       svg(v.outgoing ? "upload" : "download") +
       '<strong></strong><progress max="100"></progress><span></span>';
@@ -31,31 +95,49 @@ function fileTransfer(v) {
       status: node.querySelector("span"),
     };
     fileTransfers.set(v.transfer, row);
-    if (fileTransfers.size > 100) {
-      const oldest = fileTransfers.keys().next().value;
-      fileTransfers.get(oldest).node.remove();
-      fileTransfers.delete(oldest);
-    }
   }
   if (v.name) row.title.textContent = row.title.title = v.name;
-  if (v.name && !v.result) row.done = row.bar.hidden = false;
+  if (v.name && !v.result) {
+    row.done = row.bar.hidden = false;
+    row.node.classList.remove("complete");
+    row.bar.setAttribute("aria-label", v.name);
+  }
   if (v.outgoing) row.status.textContent = "Awaiting approval";
   if (v.progress !== undefined && !row.done) {
+    if (!row.node.classList.contains("moving")) {
+      row.node.classList.add("moving");
+      $("fileLog").prepend(row.node);
+    }
     row.bar.value = v.progress;
     row.status.textContent =
       v.progress === 100 ? "Finishing…" : v.progress + "%";
   }
   if (v.result) {
+    row.node.classList.remove("moving");
+    row.node.classList.toggle("complete", v.result.startsWith("Saved"));
     row.status.textContent = v.result;
     row.bar.hidden = row.done = true;
     for (const b of $("fileRows").children)
       if (b.dataset.handle === v.transfer) b.disabled = !online || idle;
     if (!row.title.textContent) row.title.textContent = "File transfer";
-    if (tab !== 4 || v.result.includes("failed"))
+    // Keep active transfers visible even when the batch exceeds the history limit.
+    if (fileTransfers.size > 100) {
+      for (const [id, old] of fileTransfers) {
+        if (!old.done) continue;
+        old.node.remove();
+        fileTransfers.delete(id);
+        if (fileTransfers.size <= 100) break;
+      }
+    }
+    if (tab < 4 || v.result.includes("failed"))
       notice(v.result + " · " + row.title.textContent);
   }
 }
 function receiveFileEvent(v) {
+  if (v.outbox) {
+    updateBatch(v.outbox);
+    return true;
+  }
   if (v.filesReady) {
     filesReady = true;
     tabs.slice(0, 3).forEach((b) => (b.disabled = v.only));
@@ -63,8 +145,8 @@ function receiveFileEvent(v) {
       online = true;
       idle = false;
       $("pairing").close();
-      switchTab(4);
-    } else if (tab === 4) renderDocuments();
+      switchTab(v.quick || tab === 5 ? 5 : 4);
+    } else if (tab >= 4) renderDocuments();
     return true;
   }
   if (v.directory) {
@@ -74,7 +156,7 @@ function receiveFileEvent(v) {
     tabs[4].querySelector("b").textContent =
       directory?.items.length.toLocaleString() || "";
     if (directory && tab !== 4) switchTab(4);
-    else if (tab === 4) renderDocuments();
+    else if (tab >= 4) renderDocuments();
     return true;
   }
   if (v.transfer) {
@@ -90,6 +172,17 @@ function fileSize(n) {
   return (n / 1024 ** k).toFixed(1) + " " + ["", "KB", "MB", "GB", "TB"][k];
 }
 function renderDocuments() {
+  $("documents").classList.toggle("directMode", tab === 5);
+  $("direct").hidden = tab !== 5;
+  if (tab === 5) {
+    $("info").textContent = idle
+      ? "Paused"
+      : online && filesReady
+        ? "Connected to iPhone"
+        : "Local Wi-Fi";
+    renderBatch();
+    return;
+  }
   const active = online && filesReady && !idle;
   $("info").textContent = idle
     ? "Sync paused"
@@ -177,6 +270,16 @@ function renderDocuments() {
   };
 }
 function initDocuments() {
+  $("quickStart").onclick = () =>
+    online ? send("stageFiles") : $("pair").click();
+  $("addMore").onclick = () => send("stageFiles");
+  $("sendBatch").onclick = () => {
+    $("sendBatch").disabled = true;
+    send(
+      "sendBatch",
+      batch.map((item) => item.id),
+    );
+  };
   $("filePair").onclick = () => $("pair").click();
   $("sendFiles").onclick = () => send("pickFiles");
   $("fileDownloads").onclick = $("downloads").onclick = () => send("downloads");

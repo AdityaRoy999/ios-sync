@@ -21,7 +21,7 @@ enum Action {
     Show(Value),
     Command(Value),
     Drop(Vec<PathBuf>),
-    Picked(Arc<link::Link>, Vec<PathBuf>),
+    Picked(Arc<link::Link>, Vec<PathBuf>, bool),
 }
 type Proxy = EventLoopProxy<Action>;
 fn send(p: &Proxy, v: Value) {
@@ -53,6 +53,49 @@ fn drag(files: Vec<PathBuf>) -> windows::core::Result<()> {
     }
     Ok(())
 }
+#[derive(Default)]
+struct Outbox(Vec<(String, PathBuf)>);
+
+impl Outbox {
+    fn add(&mut self, paths: Vec<PathBuf>) {
+        let mut known: std::collections::HashSet<_> =
+            self.0.iter().map(|(_, p)| p.clone()).collect();
+        for path in paths {
+            if path.is_file()
+                && path.file_name().and_then(|n| n.to_str()).is_some()
+                && known.insert(path.clone())
+            {
+                self.0.push((link::random(), path));
+            }
+        }
+    }
+    fn publish(&self, proxy: &Proxy) {
+        let rows: Vec<_> = self
+            .0
+            .iter()
+            .map(|(id, path)| {
+                json!({
+                    "id":id,"name":path.file_name().unwrap().to_string_lossy()
+                })
+            })
+            .collect();
+        send(proxy, json!({"outbox":rows}));
+    }
+    fn take(&mut self, ids: &[&str]) -> Vec<PathBuf> {
+        let selected: std::collections::HashSet<_> = ids.iter().copied().collect();
+        let mut paths = Vec::new();
+        self.0.retain(|(id, path)| {
+            if selected.contains(id.as_str()) {
+                paths.push(path.clone());
+                false
+            } else {
+                true
+            }
+        });
+        paths
+    }
+}
+
 fn offer_documents(s: &link::Link, paths: Vec<PathBuf>) {
     let mut files = vec![];
     for path in paths {
@@ -209,6 +252,8 @@ fn main() {
     let mut session: Option<Arc<link::Link>> = None;
     let mut paired = false;
     let mut files_tab = false;
+    let mut quick = false;
+    let mut outbox = Outbox::default();
     let mut file_capable = false;
     let mut files_only = false;
     let handle = move |event: Event<'_, Action>,
@@ -238,25 +283,36 @@ fn main() {
                 if v.get("offline").is_some() {
                     paired = false;
                     file_capable = false;
+                    outbox.0.clear();
                     files_only = false;
                 }
                 let _ = web.evaluate_script(&format!("receive({v})"));
             }
-            Event::UserEvent(Action::Picked(connection, files)) => {
+            Event::UserEvent(Action::Picked(connection, files, stage)) => {
                 if paired
                     && file_capable
                     && session
                         .as_ref()
                         .is_some_and(|s| Arc::ptr_eq(s, &connection))
                 {
-                    offer_documents(&connection, files);
+                    if stage {
+                        outbox.add(files);
+                        outbox.publish(&proxy);
+                    } else {
+                        offer_documents(&connection, files);
+                    }
                 }
             }
             Event::UserEvent(Action::Drop(files)) => {
                 if let Some(s) = session.as_ref().filter(|_| paired) {
                     if files_tab || files_only {
                         if file_capable {
-                            offer_documents(s, files)
+                            if quick {
+                                outbox.add(files);
+                                outbox.publish(&proxy);
+                            } else {
+                                offer_documents(s, files)
+                            }
                         } else {
                             notice("Update Luma on iPhone to send files.")
                         }
@@ -300,23 +356,42 @@ fn main() {
                             let _ = catalog.send(v);
                         }
                     }
-                    "fileTab" => files_tab = v["active"] == true,
+                    "fileTab" => {
+                        files_tab = v["active"] == true;
+                        quick = v["quick"] == true;
+                    }
+                    "sendBatch" | "removeItem" => {
+                        if let Some(s) =
+                            session.as_ref().filter(|_| paired && file_capable && quick)
+                        {
+                            let paths = outbox.take(&ids);
+                            if v["op"] == "sendBatch" && !paths.is_empty() {
+                                offer_documents(s, paths);
+                            }
+                            outbox.publish(&proxy);
+                        }
+                    }
                     "downloads" => {
                         let dir = library::downloads();
                         if fs::create_dir_all(&dir).is_ok() {
                             let _ = Command::new("explorer.exe").arg(dir).spawn();
                         }
                     }
-                    "pickFiles" | "browse" | "getFile" => {
+                    "stageFiles" | "pickFiles" | "browse" | "getFile" => {
                         if let Some(s) = session.as_ref().filter(|_| paired && file_capable) {
-                            if v["op"] == "pickFiles" {
+                            let stage = v["op"] == "stageFiles";
+                            if stage || v["op"] == "pickFiles" {
                                 let (p, s) = (proxy.clone(), s.clone());
                                 thread::spawn(move || {
                                     if let Some(files) = rfd::FileDialog::new()
-                                        .set_title("Send to iPhone Files")
+                                        .set_title(if stage {
+                                            "Add photos, videos or files"
+                                        } else {
+                                            "Send to iPhone Files"
+                                        })
                                         .pick_files()
                                     {
-                                        let _ = p.send_event(Action::Picked(s, files));
+                                        let _ = p.send_event(Action::Picked(s, files, stage));
                                     }
                                 });
                             } else {
@@ -477,4 +552,25 @@ fn main() {
         }
     };
     events.run(handle);
+}
+
+#[cfg(test)]
+mod outbox_tests {
+    use super::*;
+
+    #[test]
+    fn only_reviewed_items_leave_the_outbox() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let first = root.join("Cargo.lock");
+        let next = root.join("Cargo.toml");
+        let mut queue = Outbox::default();
+        queue.add(vec![first.clone(), first.clone(), root]);
+        assert_eq!(queue.0.len(), 1);
+        let reviewed = queue.0[0].0.clone();
+        queue.add(vec![next.clone()]);
+        assert_eq!(queue.take(&[&reviewed, &reviewed, "unknown"]), vec![first]);
+        assert_eq!(queue.0.len(), 1);
+        assert_eq!(queue.0[0].1, next);
+        assert!(queue.take(&[&reviewed]).is_empty());
+    }
 }

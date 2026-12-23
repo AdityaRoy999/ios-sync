@@ -284,7 +284,9 @@ async fn handle(
             emit(json!({"album":album}));
         }
         "albumsDone" => emit(json!({"albumsDone":true})),
-        "filesReady" => emit(json!({"filesReady":true,"only":id=="only"})),
+        "filesReady" => {
+            emit(json!({"filesReady":true,"only":id=="only" || id=="quick","quick":id=="quick"}))
+        }
         "directory" => {
             let bytes = to_bytes(body, 16_000_000)
                 .await
