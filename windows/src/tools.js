@@ -30,6 +30,26 @@ function pane(id){
  sheetMotion($(id),p=>"translateY("+4*(1-p)+"px)",175,.7);
 }
 document.querySelectorAll("[data-pane]").forEach(b=>b.onclick=()=>pane(b.dataset.pane));
+let pendingPane=null;
+function showToolPane(id,message){
+ if(!online||document.querySelector("dialog[open]:not(#toolbox)")){
+   notice(message);
+   return;
+ }
+ if(!toolBox.open) $("toolsOpen").click();
+ pane(id);
+ $("toolState").textContent=message;
+}
+function requirePhone(action){
+ if(online&&!idle){action();return}
+ if(online){
+   $("toolState").textContent="Reopen Luma on iPhone to resume";
+   return;
+ }
+ pendingPane=document.querySelector(".toolPane:not([hidden])")?.id || "connectPane";
+ closeToolbox();
+ $("pair").click();
+}
 $("toolsOpen").onclick=()=>{
  $("toolPair").disabled=online;
  $("toolState").textContent=online?"Connected to iPhone":"Pair your iPhone to share";
@@ -41,11 +61,16 @@ function closeToolbox(){
 }
 toolBox.addEventListener("cancel", resetToolHeight);
 $("closeTools").onclick=closeToolbox;
-$("toolPair").onclick=()=>{closeToolbox();if(!online)$("pair").click()};
-$("pushClip").onclick=()=>toolCommand("share");
+$("toolPair").onclick=()=>requirePhone(()=>{});
+$("pairing").addEventListener("close",()=>{
+ const id=pendingPane;
+ pendingPane=null;
+ if(id&&online)showToolPane(id,"Connected · Choose an action");
+});
+$("pushClip").onclick=()=>requirePhone(()=>toolCommand("share"));
 $("takeClip").onclick=()=>toolCommand("copy");
-$("allowRemote").onclick=()=>toolCommand("remote",!remoteOn);
-$("pauseBulk").onclick=()=>toolCommand("pause",!held);
+$("allowRemote").onclick=()=>requirePhone(()=>toolCommand("remote",!remoteOn));
+$("pauseBulk").onclick=()=>requirePhone(()=>toolCommand("pause",!held));
 $("scanDup").onclick=()=>{
  $("scanDup").disabled=true;$("dups").textContent="Comparing files…";toolCommand("duplicates");
 };
@@ -55,8 +80,11 @@ function muteLive(){
  audioCtx=null;playAt=0;$("audioOn").textContent="Listen to microphone";
 }
 $("audioOn").onclick=()=>{
- if(audioCtx)return muteLive();
- audioCtx=new AudioContext();audioCtx.resume();$("audioOn").textContent="Mute microphone";
+ if(!online||idle)return requirePhone(()=>{});
+ if(audioCtx){muteLive();$("toolState").textContent="Microphone muted";return}
+ audioCtx=new AudioContext();
+ $("toolState").textContent="Listening · Start Microphone stream on iPhone";
+ audioCtx.resume().catch(()=>{muteLive();$("toolState").textContent="Audio unavailable. Check Windows sound settings."});$("audioOn").textContent="Mute microphone";
 };
 toolBox.addEventListener("close",()=>{
  if(remoteOn)toolCommand("remote",false);
@@ -65,6 +93,7 @@ toolBox.addEventListener("close",()=>{
 });
 function streamAudio(v){
  if(!audioCtx||!toolBox.open||$("livePane").hidden)return;
+ if($("toolState").textContent!=="Playing iPhone audio")$("toolState").textContent="Playing iPhone audio";
  const rate=Number(v.rate);
  if(rate<8000||rate>96000||!Number.isFinite(rate))return;
  const raw=Uint8Array.from(atob(v.samples),c=>c.charCodeAt(0));
@@ -97,6 +126,16 @@ function meter(v){
  if(meters.size>100)for(const [id,item] of meters)if(item.done){item.row.remove();meters.delete(id);break}
 }
 function toolEvent(v){
+ if(v.workspace){
+  if(v.workspace==="remote"){
+    showToolPane("connectPane",remoteOn?"Remote is enabled":"iPhone remote · Choose Allow to begin");
+  }else{
+    const mic=v.workspace==="mic";
+    $("liveHelp").textContent=mic?"Microphone connected. Choose Listen to microphone.":"Waiting for the first frame…";
+    showToolPane("livePane",mic?"Microphone connected":"Video connected");
+  }
+  return true;
+ }
  if(v.control&& !toolBox.open){toolCommand("remote",false);return true}
  if(v.meter){meter(v);return true}
  if(v.completedMedia)toolEvent({transfer:v.completedMedia,result:"Saved on iPhone"});
@@ -106,14 +145,26 @@ function toolEvent(v){
  }
  if(v.idle && remoteOn)toolCommand("remote",false);
  if(v.offline||v.expired||v.qr){
+   $("toolPair").disabled=false;
    meters.clear();$("rates").textContent="No large transfers this session";
    $("clipText").textContent="Send text or an image, then tap Receive clipboard on iPhone.";
    $("takeClip").disabled=true;
    toolEvent({control:false});toolEvent({paused:false});toolEvent({liveStop:true});
    $("toolState").textContent="Pair your iPhone to share";
  }
- if(v.toolStatus){$("toolState").textContent=v.toolStatus;return true}
- if(v.clip!==undefined){$("clipText").textContent=v.clip;$("takeClip").disabled=false}
+ if(v.toolStatus){
+   $("toolState").textContent=v.toolStatus;
+   if(v.toolStatus==="Copied to Windows")$("takeClip").disabled=true;
+   return true
+ }
+ if(v.clip!==undefined){
+    $("clipText").textContent=v.clip;
+    $("takeClip").disabled=false;
+    if(toolBox.open&&online)showToolPane("connectPane","From iPhone · Choose Copy received");
+ }
+ if(v.result==="Saved in Downloads"&&/^(Contacts( \(\d+\))?\.vcf|Calendar( \(\d+\))?\.ics)$/i.test(v.name||"")){
+   showToolPane("recordsPane","Export saved · Choose Load latest");
+ }
  if(v.control!==undefined){
    remoteOn=v.control;clearTimeout(remoteTimeout);
    $("allowRemote").classList.toggle("active",remoteOn);
@@ -134,7 +185,9 @@ function toolEvent(v){
    return true;
  }
  if(v.samples){streamAudio(v);return true}
- if(v.liveStop){muteLive();$("liveFrame").hidden=true;$("liveFrame").removeAttribute("src");return true}
+ if(v.liveStop){$("liveHelp").textContent="Start Camera stream or Mirror Luma in iPhone Tools.";
+   if(toolBox.open&&!$("livePane").hidden)$("toolState").textContent="Stream stopped";
+   muteLive();$("liveFrame").hidden=true;$("liveFrame").removeAttribute("src");return true}
  return false;
 }
 let personal=[];
@@ -165,7 +218,7 @@ function readPersonal(files){
 function showPeople(){
  const query=$("recordFilter").value.trim().toLowerCase(),list=$("personList");
  const results=personal.filter(v=>(v.name+" "+v.info).toLowerCase().includes(query));
- list.textContent=results.length+" results";
+ list.textContent=!personal.length?"No records loaded. On iPhone, open Tools and export contacts or calendar first.":results.length+" results";
  let at=0;
  function page(){
   for(const item of results.slice(at,at+80)){
@@ -182,6 +235,7 @@ function showPeople(){
 $("recordFilter").oninput=showPeople;
 $("routeLive").onclick=async()=>{
  try{
+  if(!online||idle)return requirePhone(()=>{});
   if(!audioCtx)$("audioOn").click();
   if(!navigator.mediaDevices?.selectAudioOutput||!audioCtx.setSinkId)throw Error();
   const output=await navigator.mediaDevices.selectAudioOutput();

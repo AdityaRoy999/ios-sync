@@ -368,6 +368,9 @@ pub async fn handle(s: Arc<Link>, op: &str, id: &str, h: HeaderMap, body: Body) 
         match op.as_str() {
             "plan" | "piece" | "part" | "finish" => return bulk(&s, &op, id, &h, &bytes),
             "manifest" | "known" | "mark" => return backup(&s, &op, id),
+            "workspace" if matches!(id, "mic" | "video" | "remote") => {
+                send(&s.proxy, json!({"workspace":id}));
+            }
             "flow" => return Ok(s.tools.flow().into_response()),
             "remote" => return remote(&s, id, &bytes),
             "pull" => {
