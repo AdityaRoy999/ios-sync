@@ -210,7 +210,14 @@ impl Link {
                     }
                 }
             });
-            axum_server::from_tcp_rustls(socket, config)
+            let mut server = axum_server::from_tcp_rustls(socket, config);
+            // Leave room for concurrent originals and control messages on high-bandwidth Wi-Fi.
+            server
+                .http_builder()
+                .http2()
+                .initial_stream_window_size(4 * 1024 * 1024)
+                .initial_connection_window_size(12 * 1024 * 1024);
+            server
                 .handle(self.stop.clone())
                 .serve(app.into_make_service())
                 .await
