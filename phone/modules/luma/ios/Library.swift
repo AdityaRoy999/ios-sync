@@ -348,9 +348,12 @@ actor Library {
     guard let c = link else { throw LinkError.transfer }
     let batch = offers
     offers.removeAll()
-    var count = 0
-    for item in batch {
-      if !allowed { try await c.post("declined",item.id); continue }
+    if !allowed {
+      for item in batch { try await c.post("declined",item.id) }
+      return 0
+    }
+    // Overlap a second download with Photos import while bounding temporary files.
+    return await DocumentShare.parallel(batch,limit:2) { item in
       do {
         let ext = (item.name as NSString).pathExtension.lowercased()
         let video = ["mp4","mov","m4v","avi","3gp"].contains(ext)
@@ -360,16 +363,28 @@ actor Library {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension(ext)
         try FileManager.default.moveItem(at:download,to:file)
         defer { try? FileManager.default.removeItem(at:file) }
-        try await PHPhotoLibrary.shared().performChanges {
-          let opts = PHAssetResourceCreationOptions()
-          opts.originalFilename = (item.name as NSString).lastPathComponent
-          PHAssetCreationRequest.forAsset().addResource(with:video ? .video : .photo,fileURL:file,options:opts)
+        // Only hand off the app-owned download, never a user-selected source.
+        func importMedia(move: Bool) async throws {
+          try await PHPhotoLibrary.shared().performChanges {
+            let opts = PHAssetResourceCreationOptions()
+            opts.shouldMoveFile = move
+            opts.originalFilename = (item.name as NSString).lastPathComponent
+            PHAssetCreationRequest.forAsset().addResource(with:video ? .video : .photo,fileURL:file,options:opts)
+          }
         }
-        count += 1
-        try await c.post("accepted",item.id)
-      } catch { _ = try? await c.post("failed",item.id) }
+        do { try await importMedia(move:true) }
+        catch {
+          guard !Task.isCancelled, FileManager.default.fileExists(atPath:file.path) else { throw error }
+          try await importMedia(move:false)
+        }
+        // A lost acknowledgement must not trigger another import.
+        _ = try? await c.post("accepted",item.id)
+        return true
+      } catch {
+        _ = try? await c.post("failed",item.id)
+        return false
+      }
     }
-    return count
   }
 }
 

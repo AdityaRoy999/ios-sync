@@ -75,11 +75,11 @@ actor DocumentShare {
   }
 
   // Keep at most three file-backed transfers in flight, regardless of batch size.
-  static func parallel<T: Sendable>(_ items:[T], _ run:@escaping @Sendable (T) async -> Bool) async -> Int {
+  static func parallel<T: Sendable>(_ items:[T], limit:Int = 3, _ run:@escaping @Sendable (T) async -> Bool) async -> Int {
     await withTaskGroup(of:Bool.self) { group in
       var count=0
       for (i,item) in items.enumerated() {
-        if i >= 3, await group.next() == true { count+=1 }
+        if i >= limit, await group.next() == true { count+=1 }
         group.addTask { await run(item) }
       }
       for await success in group { if success { count+=1 } }
