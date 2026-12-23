@@ -281,7 +281,13 @@ function wakePlayer() {
   if (currentVideo && !currentVideo.paused)
     hideTimer = setTimeout(() => $("stage").classList.add("quiet"), 2300);
 }
+let seekFrame = null;
+function stopSeekFrame() {
+  if (seekFrame !== null) cancelAnimationFrame(seekFrame);
+  seekFrame = null;
+}
 function stopPlayback() {
+  stopSeekFrame();
   clearTimeout(hideTimer);
   const old = currentVideo;
   currentVideo = null;
@@ -325,19 +331,40 @@ function attachPlayer(v) {
   $("player").hidden = false;
   v.playbackRate = speed;
   updateSound();
-  const updateTime = () => {
+  const seek = $("seek");
+  let lastSecond = -1,
+    lastDuration = -1;
+  // Read the media clock on display frames. The clock already accounts for
+  // speed changes and stalls, so no extrapolation or CSS delay is needed.
+  function updateTime() {
     if (v !== currentVideo) return;
     const duration = Number.isFinite(v.duration) ? v.duration : 0;
-    $("duration").textContent = clockLabel(duration);
-    $("elapsed").textContent = clockLabel(v.currentTime);
-    $("seek").setAttribute(
-      "aria-valuetext",
-      clockLabel(v.currentTime) + " of " + clockLabel(duration),
-    );
-    progress($("seek"), duration ? v.currentTime / duration : 0);
-  };
+    const time = v.currentTime;
+    if (!seek.matches(":active"))
+      progress(seek, duration ? Math.min(1, time / duration) : 0);
+    if (Math.floor(time) === lastSecond && duration === lastDuration) return;
+    lastSecond = Math.floor(time);
+    lastDuration = duration;
+    const elapsed = clockLabel(time),
+      total = clockLabel(duration);
+    $("elapsed").textContent = elapsed;
+    $("duration").textContent = total;
+    seek.setAttribute("aria-valuetext", elapsed + " of " + total);
+  }
+  function frame() {
+    seekFrame = null;
+    if (v !== currentVideo) return;
+    updateTime();
+    if (!v.paused && !v.ended) seekFrame = requestAnimationFrame(frame);
+  }
+  function syncPlayback() {
+    if (v !== currentVideo) return;
+    stopSeekFrame();
+    frame();
+  }
   const updateState = () => {
     if (v !== currentVideo) return;
+    syncPlayback();
     glyph(
       "playPause",
       v.ended ? "restart" : v.paused ? "play-bold" : "pause-bold",
@@ -345,10 +372,16 @@ function attachPlayer(v) {
     );
     wakePlayer();
   };
-  v.ontimeupdate = v.ondurationchange = updateTime;
+  v.onplaying = v.onseeked = syncPlayback;
+  v.ontimeupdate = () => {
+    if (seekFrame === null) updateTime();
+  };
+  v.ondurationchange = v.onseeking = updateTime;
+  v.onwaiting = () => {
+    if (v === currentVideo) stopSeekFrame();
+  };
   v.onpause = v.onplay = v.onended = updateState;
   v.onclick = togglePlay;
-  updateTime();
   updateState();
 }
 function playbackKeys(e) {
