@@ -98,7 +98,7 @@ const sidebarSlides = new Map();
 $("toggle").onclick = () => {
   const before = captureTiles();
   const anchors = document.querySelectorAll(
-    "#sidebar, #toggle, .heading, #welcome, .filters, #dirName, #upDir, #fileEmpty, #fileHint, #quickEmpty, #quickHint",
+    "#sidebar, #toggle, .heading, #welcome, .filters, #dirName, #upDir, #fileEmpty, #fileHint, #quickEmpty",
   );
   const positions = Array.from(anchors, (el) => el.getBoundingClientRect());
   for (const animation of sidebarSlides.values()) animation.cancel();

@@ -107,7 +107,10 @@ fn offer_documents(s: &link::Link, paths: Vec<PathBuf>) {
         };
         let id = link::random();
         files.push(json!({"id":id,"name":name}));
-        send(&s.proxy, json!({"transfer":id,"name":name,"outgoing":true}));
+        send(
+            &s.proxy,
+            json!({"transfer":id,"name":name,"outgoing":true,"bytes":path.metadata().ok().map(|m|m.len())}),
+        );
         s.outgoing.lock().unwrap().insert(id, path);
     }
     if files.is_empty() {
@@ -192,6 +195,21 @@ fn main() {
         });
     }
     let proxy = events.create_proxy();
+    let history_path = base.join("transfers.json");
+    let history = fs::read(&history_path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Vec<Value>>(&bytes).ok())
+        .unwrap_or_default();
+    let (history_tx, history_rx) = std::sync::mpsc::channel::<Value>();
+    thread::spawn(move || {
+        while let Ok(snapshot) = history_rx.recv() {
+            let latest = history_rx.try_iter().last().unwrap_or(snapshot);
+            let temp = history_path.with_extension("tmp");
+            if fs::write(&temp, latest.to_string()).is_ok() {
+                let _ = fs::rename(temp, &history_path);
+            }
+        }
+    });
     let catalog = catalog::worker(cache.clone(), proxy.clone());
     let ipc = proxy.clone();
     let dropper = proxy.clone();
@@ -354,6 +372,15 @@ fn main() {
                     "restore" | "snapshot" | "forget" => {
                         if v["op"] == "snapshot" || !paired {
                             let _ = catalog.send(v);
+                        }
+                    }
+                    "loadTransfers" => send(&proxy, json!({"history":history})),
+                    "saveTransfers" => {
+                        if v["records"]
+                            .as_array()
+                            .is_some_and(|rows| rows.len() <= 100)
+                        {
+                            let _ = history_tx.send(v["records"].clone());
                         }
                     }
                     "fileTab" => {

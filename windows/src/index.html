@@ -25,8 +25,11 @@ __SOLAR__
   <nav aria-labelledby="filesGroup">
     <h2 id="filesGroup">Files</h2>
     <button data-tab="4"><i data-icon="folder-with-files"></i>iPhone Files<b></b></button>
-    <button data-tab="5"><i data-icon="transfer"></i>Send/Receive<b></b></button>
     <button id="fileDownloads" title="Open Downloads / Luma"><i data-icon="download"></i>Downloads</button>
+  </nav>
+  <nav aria-labelledby="transferGroup">
+    <h2 id="transferGroup">Transfers</h2>
+    <button data-tab="5"><i data-icon="transfer"></i>Send/Receive<b></b></button>
   </nav>
   <div id="device">
     <i data-icon="i-phone"></i>
@@ -51,13 +54,20 @@ __SOLAR__
       <button class="glass" id="downloads"><i data-icon="folder-open"></i>Downloads</button>
       <button class="primary" id="sendFiles"><i data-icon="upload"></i>Send files</button>
     </div>
+    <div id="historyBar" hidden>
+      <div id="directions" role="group" aria-label="Transfer history">
+        <button id="sent" aria-pressed="false"><i data-icon="upload"></i>Sent<b></b></button>
+        <button id="received" aria-pressed="true"><i data-icon="download"></i>Received<b></b></button>
+      </div>
+      <button id="quickStart" class="primary"></button>
+    </div>
     <div id="fileLog" hidden aria-label="Recent transfers"></div>
     <section id="direct" hidden>
       <div id="quickEmpty">
         <div class="exchange"><i data-icon="transfer"></i></div>
         <h2>Send and receive</h2>
         <p></p>
-        <button id="quickStart" class="primary"></button>
+
       </div>
       <div id="review" hidden>
         <div class="docHead"><h2 id="batchCount"></h2>
@@ -66,7 +76,7 @@ __SOLAR__
         </div>
         <div id="batchList"></div>
       </div>
-      <small id="quickHint"></small>
+
     </section>
     <div class="docHead">
       <button id="upDir" class="glass circle" title="Parent folder" aria-label="Parent folder"><i data-icon="arrow-left"></i></button>
@@ -143,7 +153,7 @@ __SOLAR__
   <div class="step"><i data-icon="qr-code"></i><div><strong>Scan the pairing code</strong><p>Choose Pair iPhone here. In Luma on your iPhone, tap Scan Windows code.</p></div></div>
   <div class="step"><i data-icon="gallery"></i><div><strong>Allow full access to Photos</strong><p>Allow Local Network access. Keep Luma open for long transfers.</p></div></div>
   <button id="guideAction" class="primary">Pair iPhone</button>
-  <small class="credits">Luma 0.6.0 · Solar icons by 480 Design · CC BY 4.0</small>
+  <small class="credits">Luma 0.6.1 · Solar icons by 480 Design · CC BY 4.0</small>
 </dialog>
 <dialog id="pairing" class="sheet glass" aria-labelledby="pairTitle">
   <button class="close circle" aria-label="Close"><i data-icon="close-circle"></i></button>

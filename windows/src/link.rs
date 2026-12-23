@@ -307,9 +307,12 @@ async fn handle(
             emit(json!({"directory":listing}));
         }
         "fileAccepted" | "fileError" => {
-            s.outgoing.lock().unwrap().remove(&id);
+            let path = s.outgoing.lock().unwrap().remove(&id);
+            if op == "fileAccepted" && path.is_none() {
+                return Err(S::NOT_FOUND);
+            }
             emit(
-                json!({"transfer":id,"result":if op=="fileAccepted" {"Saved on iPhone"} else {"Transfer failed"}}),
+                json!({"transfer":id,"outgoing":path.is_some(),"result":if op=="fileAccepted" {"Saved on iPhone"} else {"Transfer failed"}}),
             );
         }
         "ready" => emit(json!({"ready":true,"masters":id=="master"})),
@@ -414,7 +417,7 @@ async fn handle(
             let target_name = name.clone();
             let key = id.clone();
             if document {
-                emit(json!({"transfer":id,"name":name,"incoming":true,"progress":0}));
+                emit(json!({"transfer":id,"name":name,"incoming":true,"progress":0,"bytes":len}));
             }
             let mut received = 0u64;
             let mut update = std::time::Instant::now();

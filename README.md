@@ -19,6 +19,8 @@ Use Windows 0.6.0 and the latest SideStore build. Choose **Send/Receive** on bot
 - On iPhone, add items from **Photos & videos** and **Files** to one selection. Remove anything you don't want, then tap **Send**. Failed items remain available to retry. Windows saves incoming items in Downloads → Luma.
 - On Windows, drag individual files into **Send/Receive** or click **Choose items**. Review the list and click **Send**. Approve the batch on iPhone to save it under On My iPhone → Luma. Use the Photos tab instead to import into the Photos library.
 
+Windows 0.6.1 adds **Transfers → Send/Receive** with separate **Sent** and **Received** lists. Incoming files bring Received forward in this view unless you are reviewing a selection. In that case, the Received count highlights and you can switch back to your selection with **Review**. The last 100 successful file transfers are recorded locally in `%LOCALAPPDATA%\Luma\transfers.json` with filenames, sizes, direction and timestamps. This history starts with transfers made after the update. It contains no file contents.
+
 Keep both apps open. The iPhone photo picker supplies the current representation of selected media. For a Live Photo with its paired movie, use the full Photos library export.
 
 ## Transfer files over Wi-Fi
