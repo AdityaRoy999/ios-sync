@@ -312,7 +312,7 @@ async fn handle(
                 return Err(S::NOT_FOUND);
             }
             emit(
-                json!({"transfer":id,"outgoing":path.is_some(),"result":if op=="fileAccepted" {"Saved on iPhone"} else {"Transfer failed"}}),
+                json!({"transfer":id,"localPath":path,"outgoing":path.is_some(),"result":if op=="fileAccepted" {"Saved on iPhone"} else {"Transfer failed"}}),
             );
         }
         "ready" => emit(json!({"ready":true,"masters":id=="master"})),
@@ -454,7 +454,7 @@ async fn handle(
             })?;
             if document {
                 emit(
-                    json!({"transfer":id,"result":"Saved in Downloads","name":saved.file_name().unwrap().to_string_lossy()}),
+                    json!({"transfer":id,"localPath":saved,"result":"Saved in Downloads","name":saved.file_name().unwrap().to_string_lossy()}),
                 );
             } else if master {
                 let target = s.cache.join(&target_name);

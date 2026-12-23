@@ -27,6 +27,59 @@ type Proxy = EventLoopProxy<Action>;
 fn send(p: &Proxy, v: Value) {
     let _ = p.send_event(Action::Show(v));
 }
+fn reveal(path: &std::path::Path) -> bool {
+    use windows::{Win32::UI::Shell::*, core::HSTRING};
+    if !path.is_file() {
+        return false;
+    }
+    unsafe {
+        let id = ILCreateFromPathW(&HSTRING::from(path.as_os_str()));
+        if id.is_null() {
+            return false;
+        }
+        let result = SHOpenFolderAndSelectItems(id, None, 0);
+        ILFree(Some(id));
+        result.is_ok()
+    }
+}
+
+// Keep paths on the Rust side. Only send opaque local handles to the viewer.
+fn register_transfer(row: &mut Value, index: &library::Index) {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let path = if row["outgoing"] == true {
+        row["localPath"].take().as_str().map(PathBuf::from)
+    } else {
+        row["name"]
+            .as_str()
+            .filter(|name| {
+                std::path::Path::new(name)
+                    .file_name()
+                    .and_then(|p| p.to_str())
+                    == Some(*name)
+                    && !name.contains(':')
+            })
+            .map(|name| library::downloads().join(name))
+    };
+    row.as_object_mut().unwrap().remove("localPath");
+    let Some(path) = path.filter(|p| p.is_absolute()) else {
+        return;
+    };
+    let mut hash = DefaultHasher::new();
+    path.hash(&mut hash);
+    let metadata = path.symlink_metadata().ok();
+    if let Some(m) = &metadata {
+        m.modified().ok().hash(&mut hash);
+        m.len().hash(&mut hash);
+    }
+    let key = format!("transfer{:016x}", hash.finish());
+    row["localKey"] = json!(key);
+    if metadata.is_some_and(|m| m.is_file() && row["bytes"].as_u64().is_none_or(|n| m.len() == n)) {
+        row["available"] = json!(true);
+        row["video"] = json!(library::kind(&path));
+    }
+    index.write().unwrap().insert(key, path);
+}
+
 fn drag(files: Vec<PathBuf>) -> windows::core::Result<()> {
     use windows::{
         Win32::{
@@ -151,10 +204,12 @@ fn main() {
         .build(&events)
         .unwrap();
     let index = library::Index::default();
+    let transfers = library::Index::default();
     let (tx, rx) =
         std::sync::mpsc::channel::<(wry::http::Request<Vec<u8>>, wry::RequestAsyncResponder)>();
     let rx = Arc::new(Mutex::new(rx));
     for _ in 0..4 {
+        let media_index = transfers.clone();
         let (rx, idx, cache) = (rx.clone(), index.clone(), cache.clone());
         thread::spawn(move || {
             loop {
@@ -183,7 +238,16 @@ fn main() {
                             .unwrap()
                     })
                 } else {
-                    library::media(&req, &idx, &cache)
+                    let source = if path
+                        .split_once('/')
+                        .and_then(|(_, p)| p.split_once('/'))
+                        .is_some_and(|(_, id)| id.starts_with("transfer"))
+                    {
+                        &media_index
+                    } else {
+                        &idx
+                    };
+                    library::media(&req, source, &cache)
                 };
                 r.respond(result.unwrap_or_else(|_| {
                     wry::http::Response::builder()
@@ -196,10 +260,12 @@ fn main() {
     }
     let proxy = events.create_proxy();
     let history_path = base.join("transfers.json");
-    let history = fs::read(&history_path)
+    let mut history = fs::read(&history_path)
         .ok()
         .and_then(|bytes| serde_json::from_slice::<Vec<Value>>(&bytes).ok())
         .unwrap_or_default();
+    history.retain(Value::is_object);
+    history.truncate(100);
     let (history_tx, history_rx) = std::sync::mpsc::channel::<Value>();
     thread::spawn(move || {
         while let Ok(snapshot) = history_rx.recv() {
@@ -289,7 +355,10 @@ fn main() {
                 }
                 *flow = ControlFlow::Exit;
             }
-            Event::UserEvent(Action::Show(v)) => {
+            Event::UserEvent(Action::Show(mut v)) => {
+                if v.get("localPath").is_some() {
+                    register_transfer(&mut v, &transfers);
+                }
                 if v["filesReady"] == true {
                     file_capable = true;
                     files_only = v["only"] == true;
@@ -365,7 +434,18 @@ fn main() {
                     .collect();
                 let paths = || {
                     ids.iter()
-                        .filter_map(|i| index.read().unwrap().get(*i).cloned())
+                        .filter_map(|i| {
+                            if i.starts_with("transfer") {
+                                transfers
+                                    .read()
+                                    .unwrap()
+                                    .get(*i)
+                                    .filter(|p| library::kind(p).is_some())
+                                    .cloned()
+                            } else {
+                                index.read().unwrap().get(*i).cloned()
+                            }
+                        })
                         .collect::<Vec<_>>()
                 };
                 match v["op"].as_str().unwrap_or_default() {
@@ -374,13 +454,47 @@ fn main() {
                             let _ = catalog.send(v);
                         }
                     }
-                    "loadTransfers" => send(&proxy, json!({"history":history})),
+                    "loadTransfers" => {
+                        let (mut records, idx, p) = (
+                            std::mem::take(&mut history),
+                            transfers.clone(),
+                            proxy.clone(),
+                        );
+                        thread::spawn(move || {
+                            for row in &mut records {
+                                register_transfer(row, &idx);
+                            }
+                            send(&p, json!({"history":records}));
+                        });
+                    }
+                    "revealTransfer" => {
+                        let path = ids
+                            .first()
+                            .and_then(|id| transfers.read().unwrap().get(*id).cloned());
+                        if !path.is_some_and(|p| reveal(&p)) {
+                            notice("File unavailable. It may have moved or been deleted.")
+                        }
+                    }
                     "saveTransfers" => {
                         if v["records"]
                             .as_array()
                             .is_some_and(|rows| rows.len() <= 100)
                         {
-                            let _ = history_tx.send(v["records"].clone());
+                            let mut records = v["records"].clone();
+                            let files = transfers.read().unwrap();
+                            for row in records
+                                .as_array_mut()
+                                .unwrap()
+                                .iter_mut()
+                                .filter(|r| r.is_object())
+                            {
+                                if row["outgoing"] == true {
+                                    row["localPath"] =
+                                        json!(row["localKey"].as_str().and_then(|k| files.get(k)));
+                                }
+                                row.as_object_mut().unwrap().remove("localKey");
+                            }
+                            let _ = history_tx.send(records);
                         }
                     }
                     "fileTab" => {
@@ -584,6 +698,32 @@ fn main() {
 #[cfg(test)]
 mod outbox_tests {
     use super::*;
+
+    #[test]
+    fn transfer_history_resolves_only_known_locations() {
+        let index = library::Index::default();
+        let mut sent = json!({"name":"Cargo.toml","outgoing":true});
+        register_transfer(&mut sent, &index);
+        assert!(sent.get("localKey").is_none());
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        sent["localPath"] = json!(path);
+        register_transfer(&mut sent, &index);
+        assert!(sent.get("localPath").is_none());
+        assert_eq!(sent["available"], true);
+        assert_eq!(
+            index.read().unwrap()[sent["localKey"].as_str().unwrap()],
+            path
+        );
+        let mut invalid = json!({"name":"../outside.jpg","outgoing":false});
+        register_transfer(&mut invalid, &index);
+        assert!(invalid.get("localKey").is_none());
+        let mut legacy = json!({"name":"photo.jpg","outgoing":false});
+        register_transfer(&mut legacy, &index);
+        assert_eq!(
+            index.read().unwrap()[legacy["localKey"].as_str().unwrap()],
+            library::downloads().join("photo.jpg")
+        );
+    }
 
     #[test]
     fn only_reviewed_items_leave_the_outbox() {

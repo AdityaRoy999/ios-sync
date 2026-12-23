@@ -83,7 +83,8 @@ function saveHistory() {
     .filter((row) => row.success)
     .sort((a, b) => b.at - a.at)
     .slice(0, 100)
-    .map(({ title, at, outgoing, bytes }) => ({
+    .map(({ title, at, outgoing, bytes, localKey }) => ({
+      localKey,
       name: title.textContent,
       at,
       outgoing,
@@ -143,6 +144,56 @@ function resetDocuments() {
       entry.bar.hidden = entry.done = true;
     }
   }
+}
+function viewTransfer(row) {
+  const byNode = new Map();
+  for (const entry of fileTransfers.values()) {
+    if (entry.media && entry.outgoing === row.outgoing)
+      byNode.set(entry.node, entry.media);
+  }
+  const slides = Array.from($("fileLog").children, (node) =>
+    byNode.get(node),
+  ).filter(Boolean);
+  const i = slides.indexOf(row.media);
+  if (i < 0) return;
+  transferSlides = slides;
+  show(i);
+}
+function decorateTransfer(row, v) {
+  row.localKey = v.localKey;
+  const name = row.title.textContent;
+  if (!v.available || !v.localKey) {
+    row.status.textContent =
+      row.outgoing && !v.localKey ? "Source unknown" : "File unavailable";
+    return;
+  }
+  const reveal = document.createElement("button");
+  reveal.className = "circle revealTransfer";
+  reveal.title = "Show in folder";
+  reveal.setAttribute("aria-label", "Show " + name + " in folder");
+  reveal.innerHTML = svg("folder-open");
+  reveal.onclick = () => send("revealTransfer", [row.localKey]);
+  row.node.append(reveal);
+  if (typeof v.video !== "boolean") return;
+  row.media = { name, id: v.localKey, video: v.video, time: row.at / 1000 };
+  const preview = document.createElement("button");
+  preview.className = "transferPreview";
+  preview.setAttribute("aria-label", "View " + name);
+  preview.title = name;
+  const tile = document.createElement("span");
+  tile.className = "transferThumb";
+  tile.innerHTML = svg(v.video ? "clapperboard-play" : "gallery");
+  const image = new Image();
+  image.alt = "";
+  image.loading = "lazy";
+  image.decoding = "async";
+  image.onerror = () => image.remove();
+  image.src = src + "thumb/" + row.localKey;
+  tile.append(image);
+  if (v.video) tile.insertAdjacentHTML("beforeend", svg("play-bold"));
+  row.node.firstElementChild.replaceWith(preview);
+  preview.append(tile, row.title.parentElement);
+  preview.onclick = () => viewTransfer(row);
 }
 function fileTransfer(v) {
   let row = fileTransfers.get(v.transfer);
@@ -218,6 +269,7 @@ function fileTransfer(v) {
         ? "Sent"
         : "Received"
       : v.result;
+    if (row.success) decorateTransfer(row, v);
     if (row.success && !row.restored) {
       $("fileLog").prepend(row.node);
       saveHistory();

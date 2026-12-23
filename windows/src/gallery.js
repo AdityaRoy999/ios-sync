@@ -229,6 +229,10 @@ let timer,
   anchor,
   dragging = false;
 const saved = () => tab === 3;
+// Freeze the visible transfer order while new arrivals update the list behind the dialog.
+let transferSlides = null;
+const viewerItems = () => transferSlides ?? items;
+const localViewer = () => saved() || transferSlides !== null;
 const mediaUrl = (mode, id) =>
   src + (saved() ? mode + "/" : "phone/" + mode) + id;
 const plural = (n) => n.toLocaleString() + (n === 1 ? " item" : " items");
@@ -274,7 +278,11 @@ function receive(v) {
   if (v.idle !== undefined && online) {
     idle = v.idle;
     render();
-    if ($("viewer").open && !saved() && !masters.has(items[position]?.id))
+    if (
+      $("viewer").open &&
+      !localViewer() &&
+      !masters.has(viewerItems()[position]?.id)
+    )
       show(position);
     if (idle) notice("Sync paused · Reopen Luma on iPhone to resume");
   }
@@ -303,7 +311,11 @@ function receive(v) {
     requested.clear();
     pending.clear();
     render();
-    if ($("viewer").open && !saved() && !masters.has(items[position]?.id))
+    if (
+      $("viewer").open &&
+      !localViewer() &&
+      !masters.has(viewerItems()[position]?.id)
+    )
       show(position);
     if (!$("pairing").open && remote.length)
       notice("Offline · Synced previews are still available");
@@ -346,7 +358,11 @@ function receive(v) {
     render();
     snapshot();
     prefetch();
-    if ($("viewer").open && !saved() && !masters.has(items[position]?.id))
+    if (
+      $("viewer").open &&
+      !localViewer() &&
+      !masters.has(viewerItems()[position]?.id)
+    )
       show(position);
   }
   if (v.album && online) addAlbum(v.album);
@@ -355,7 +371,8 @@ function receive(v) {
     if (albumKey) render();
   }
   if (v.local) {
-    const active = saved() && $("viewer").open ? items[position]?.id : null;
+    const active =
+      saved() && $("viewer").open ? viewerItems()[position]?.id : null;
     local = v.local;
     $("folder").title = v.folder;
     if (saved()) {
@@ -389,7 +406,7 @@ function receive(v) {
       setPicture(v.image);
       if (
         $("viewer").open &&
-        items[position]?.id === v.image &&
+        viewerItems()[position]?.id === v.image &&
         !$("media").firstElementChild
       ) {
         const poster = new Image();
@@ -397,12 +414,17 @@ function receive(v) {
         poster.className = "poster";
         $("media").replaceChildren(poster);
       }
-    } else if ($("viewer").open && !saved() && items[position]?.id === v.image)
+    } else if (
+      $("viewer").open &&
+      !localViewer() &&
+      viewerItems()[position]?.id === v.image
+    )
       show(position);
   }
   if (v.failed) {
-    if (v.mode === "master" && items[position]?.id === v.failed) {
-      $("meta").textContent = date(items[position]) + " · Original unavailable";
+    if (v.mode === "master" && viewerItems()[position]?.id === v.failed) {
+      $("meta").textContent =
+        date(viewerItems()[position]) + " · Original unavailable";
       viewerRequest = "";
     }
     if (v.mode === "thumb" || (!v.mode && pending.has(v.failed))) {
@@ -415,7 +437,7 @@ function receive(v) {
     setPicture(v.failed);
     if (
       $("viewer").open &&
-      items[position]?.id === v.failed &&
+      viewerItems()[position]?.id === v.failed &&
       !$("media").firstElementChild
     )
       $("media").textContent = "Unavailable on this iPhone.";
@@ -922,23 +944,25 @@ function paint(reset = false, before = null) {
   updateSelection();
 }
 function show(i) {
-  if (!items[i]) return;
+  if (!viewerItems()[i]) return;
   stopPlayback();
   position = i;
-  const x = items[i],
+  const x = viewerItems()[i],
     box = $("media");
   if (!$("viewer").open) present($("viewer"));
   $("filename").textContent = x.name;
-  const file = !saved() && masters.get(x.id);
+  const file = !localViewer() && masters.get(x.id);
   const mode = supportsOriginals ? "master" : x.video ? "movie" : "preview";
   const connected = online && ready && !idle;
   const legacy =
-    !file && !saved() && images.has((x.video ? "movie" : "preview") + x.id);
+    !file &&
+    !localViewer() &&
+    images.has((x.video ? "movie" : "preview") + x.id);
   $("prev").disabled = !i;
-  $("next").disabled = i === items.length - 1;
-  $("download").textContent = saved() ? "Export" : "Save original";
-  $("download").disabled = !saved() && !connected && (!file || x.live);
-  $("open").hidden = !saved() && !file;
+  $("next").disabled = i === viewerItems().length - 1;
+  $("download").textContent = localViewer() ? "Export" : "Save original";
+  $("download").disabled = !localViewer() && !connected && (!file || x.live);
+  $("open").hidden = !localViewer() && !file;
   const meta = (text) => ($("meta").textContent = date(x) + " · " + text);
   const placeholder = () => {
     if (!images.has("thumb" + x.id)) {
@@ -953,7 +977,11 @@ function show(i) {
     img.className = "poster";
     box.replaceChildren(img);
   };
-  if (!file && !saved() && ((connected && supportsOriginals) || !legacy)) {
+  if (
+    !file &&
+    !localViewer() &&
+    ((connected && supportsOriginals) || !legacy)
+  ) {
     placeholder();
     if (!connected) {
       meta(
@@ -975,14 +1003,14 @@ function show(i) {
   }
   viewerRequest = "";
   const el = document.createElement(x.video ? "video" : "img");
-  const isOriginal = !!file || saved();
+  const isOriginal = !!file || localViewer();
   meta(
     isOriginal
       ? "Opening original…"
       : "Cached preview · Reconnect for original",
   );
   const readyMedia = () => {
-    if (items[position]?.id !== x.id || !$("viewer").open) return;
+    if (viewerItems()[position]?.id !== x.id || !$("viewer").open) return;
     const width = x.video ? el.videoWidth : el.naturalWidth;
     const height = x.video ? el.videoHeight : el.naturalHeight;
     meta(
@@ -995,7 +1023,7 @@ function show(i) {
     if (!x.video) box.replaceChildren(el);
   };
   el.onerror = () => {
-    if (items[position]?.id !== x.id || !$("viewer").open) return;
+    if (viewerItems()[position]?.id !== x.id || !$("viewer").open) return;
     if (x.video) stopPlayback();
     meta(isOriginal ? "Original available" : "Preview unavailable");
     box.textContent = isOriginal
@@ -1010,14 +1038,16 @@ function show(i) {
   } else {
     el.onload = readyMedia;
     el.alt = x.name;
-    if (!saved()) placeholder();
+    if (!localViewer()) placeholder();
     else box.textContent = "Opening original…";
   }
   el.src = file
     ? src + "master/" + file
-    : x.video && !saved()
-      ? src + "clip/" + x.id
-      : mediaUrl(x.video ? "play" : "preview", x.id);
+    : transferSlides
+      ? src + (x.video ? "play/" : "preview/") + x.id
+      : x.video && !localViewer()
+        ? src + "clip/" + x.id
+        : mediaUrl(x.video ? "play" : "preview", x.id);
 }
 $("media").onclick = (event) => {
   if (event.target === $("media")) $("viewer").close();
@@ -1025,20 +1055,22 @@ $("media").onclick = (event) => {
 $("viewer").onclose = () => {
   stopPlayback();
   $("media").replaceChildren();
+  transferSlides = null;
   position = -1;
   viewerRequest = "";
 };
 $("prev").onclick = () => show(position - 1);
 $("next").onclick = () => show(position + 1);
 $("download").onclick = () => {
-  const x = items[position];
+  const x = viewerItems()[position];
   const file = masters.get(x.id);
-  if (!saved() && file && !x.live) send("saveMaster", [file, x.name]);
+  if (!localViewer() && file && !x.live) send("saveMaster", [file, x.name]);
+  else if (transferSlides) send("copy", [x.id]);
   else getFiles([x.id]);
 };
 $("open").onclick = () => {
-  const id = items[position].id;
-  if (saved()) send("open", [id]);
+  const id = viewerItems()[position].id;
+  if (localViewer()) send("open", [id]);
   else if (masters.has(id)) send("openMaster", [masters.get(id)]);
 };
 document.onkeydown = (e) => {
@@ -1052,7 +1084,7 @@ document.onkeydown = (e) => {
     $("toggle").click();
     return;
   }
-  if (tab >= 4) return;
+  if (tab >= 4 && !$("viewer").open) return;
   if ($("viewer").open) {
     if (playbackKeys(e)) return;
     if (e.key === "ArrowRight") show(position + 1);

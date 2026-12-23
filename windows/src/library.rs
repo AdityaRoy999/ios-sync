@@ -254,6 +254,9 @@ pub fn media(req: &Request<Vec<u8>>, idx: &Index, cache: &Path) -> io::Result<Re
     } else {
         idx.read().unwrap().get(id).cloned().ok_or_else(fail)?
     };
+    if id.starts_with("transfer") && (kind(&p).is_none() || !p.symlink_metadata()?.is_file()) {
+        return Err(fail());
+    }
     let mut res = Response::builder().header("Cache-Control", "private, max-age=3600");
     if matches!(mode, "play" | "clip" | "master") && kind(&p) == Some(true) {
         let mut f = File::open(&p)?;
