@@ -48,9 +48,7 @@ jobs:
           name: xcode-log
           path: ${{ runner.temp }}/build.log
           retention-days: 5
-      - name: Package and release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Package iPhone app
         run: |
           app=$(find "$RUNNER_TEMP/build/Build/Products/Release-iphoneos" -maxdepth 1 -name "*.app" -print -quit)
           test -n "$app"
@@ -59,12 +57,22 @@ jobs:
           test -s Payload/Luma.app/main.jsbundle
           ditto -c -k --keepParent Payload Luma.ipa
           unzip -tq Luma.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Luma-iPhone
+          path: Luma.ipa
+          retention-days: 5
+      - name: Publish verified package
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
           git restore phone
           git fetch origin main
           git merge --ff-only FETCH_HEAD
+          git diff --exit-code "$GITHUB_SHA" HEAD -- phone scripts/source.py .github/workflows/ios.yml
           python3 scripts/source.py
           tag="ios-1.0.$GITHUB_RUN_NUMBER"
-          gh release create "$tag" Luma.ipa --target "$GITHUB_SHA" --title "Luma for iPhone 1.0.$GITHUB_RUN_NUMBER" --notes "Unsigned iPhone build for SideStore. Pair only with your own PC." || gh release upload "$tag" Luma.ipa --clobber
+          gh release create "$tag" Luma.ipa --target "$(git rev-parse HEAD)" --title "Luma for iPhone 1.0.$GITHUB_RUN_NUMBER" --notes "Unsigned iPhone build for SideStore. Pair only with your own PC." || gh release upload "$tag" Luma.ipa --clobber
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add source.json
