@@ -77,9 +77,16 @@ actor Library {
     _ = try? await c.post("bye")
     c.session.invalidateAndCancel()
   }
+  private static let hex = Array("0123456789abcdef".utf8)
   func key(_ a: PHAsset) -> String {
     let input = a.localIdentifier + String(a.modificationDate?.timeIntervalSince1970 ?? 0)
-    return SHA256.hash(data: Data(input.utf8)).prefix(16).map { String(format:"%02x",$0) }.joined()
+    var bytes = [UInt8]()
+    bytes.reserveCapacity(32)
+    for byte in SHA256.hash(data: Data(input.utf8)).prefix(16) {
+      bytes.append(Self.hex[Int(byte >> 4)])
+      bytes.append(Self.hex[Int(byte & 15)])
+    }
+    return String(decoding: bytes, as: UTF8.self)
   }
   func catalog(_ c: Connection) async throws -> Int {
     let options = PHFetchOptions()
@@ -91,8 +98,19 @@ actor Library {
     assets.removeAll(keepingCapacity:true)
     var ids = [String:String]()
     var page = [Entry]()
+    // One in-flight page overlaps enumeration with Wi-Fi without reordering pages.
+    var upload: Task<Void, Error>?
+    defer { upload?.cancel() }
     var index = 0
+    ids.reserveCapacity(results.count)
+    assets.reserveCapacity(results.count)
+    page.reserveCapacity(400)
+    let encoder = JSONEncoder()
     for i in 0..<results.count {
+      if i % 32 == 0 {
+        await Task.yield()
+        guard link === c else { throw LinkError.transfer }
+      }
       let a = results.object(at:i)
       let id = key(a)
       assets[id] = a
@@ -102,13 +120,21 @@ actor Library {
         video:a.mediaType == .video,live:a.mediaSubtypes.contains(.photoLive),duration:Int(a.duration),
         width:a.pixelWidth,height:a.pixelHeight))
       if page.count == (index == 0 ? 60 : 400) {
-        try await c.post("list",String(index),JSONEncoder().encode(page))
+        let payload = try encoder.encode(page)
+        try await upload?.value
         guard link === c else { throw LinkError.transfer }
+        let number = String(index)
+        upload = Task {
+          try Task.checkCancellation()
+          _ = try await c.post("list",number,payload)
+        }
         page.removeAll(keepingCapacity:true)
         index += 1
       }
     }
-    if !page.isEmpty || index == 0 { try await c.post("list",String(index),JSONEncoder().encode(page)) }
+    try await upload?.value
+    guard link === c else { throw LinkError.transfer }
+    if !page.isEmpty || index == 0 { try await c.post("list",String(index),encoder.encode(page)) }
     guard link === c else { throw LinkError.transfer }
     try await c.post("ready","master")
     albums = Task.detached(priority:.utility) { [ids] in
@@ -155,20 +181,29 @@ actor Library {
 
   // Keep the interactive poll free for individual previews and originals.
   private func loadTiles(_ c: Connection) async {
-    while link === c && !Task.isCancelled {
-      do {
-        let data = try await c.post("tiles")
-        let jobs = try JSONDecoder().decode([Job].self,from:data)
-        await withTaskGroup(of:Void.self) { group in
+    // Refill after three completions instead of waiting for the slowest video.
+    // Older Windows builds may still reply with six jobs. Never run more than six.
+    await withTaskGroup(of: Void.self) { group in
+      var running = 0
+      let decoder = JSONDecoder()
+      while link === c && !Task.isCancelled {
+        do {
+          while running > 3 { _ = await group.next(); running -= 1 }
+          guard link === c, !Task.isCancelled else { break }
+          let data = try await c.post("tiles", running == 0 ? "6" : "3")
+          let jobs = try decoder.decode([Job].self,from:data)
           for job in jobs where job.op == "thumb" {
+            if running == 6 { _ = await group.next(); running -= 1 }
+            guard link === c, !Task.isCancelled else { break }
             group.addTask { await self.perform(job,c) }
+            running += 1
           }
+        } catch {
+          if case LinkError.invalid = error { break }
+          try? await Task.sleep(nanoseconds:500_000_000)
         }
-      } catch {
-        // Earlier desktop versions supply thumbnails on the regular poll.
-        if case LinkError.invalid = error { return }
-        try? await Task.sleep(nanoseconds:500_000_000)
       }
+      group.cancelAll()
     }
   }
   func image(_ a: PHAsset, small: Bool) async throws -> Data {
@@ -210,11 +245,24 @@ actor Library {
   }
   func selected(_ ids: [String]) async throws -> Int {
     guard let c = link else { throw LinkError.transfer }
+    let selected = PHAsset.fetchAssets(withLocalIdentifiers:ids, options:nil)
     var sent = 0
-    for id in ids {
-      guard let a = PHAsset.fetchAssets(withLocalIdentifiers:[id],options:nil).firstObject else { continue }
-      do { try await send(a,c); sent += 1 }
-      catch { _ = try? await c.post("failed",key(a)) }
+    // Overlap PhotoKit extraction with upload, with at most two temporary originals.
+    await withTaskGroup(of: Bool.self) { group in
+      for i in 0..<selected.count {
+        if i >= 2, await group.next() == true { sent += 1 }
+        guard link === c else { group.cancelAll(); break }
+        let asset = selected.object(at:i)
+        group.addTask {
+          do { try await self.send(asset,c); return true }
+          catch {
+            let id = await self.key(asset)
+            _ = try? await c.post("failed",id)
+            return false
+          }
+        }
+      }
+      for await success in group where success { sent += 1 }
     }
     return sent
   }
