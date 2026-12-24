@@ -23,7 +23,7 @@ app = dict(name="Luma", bundleIdentifier=info["CFBundleIdentifier"],
            developerName=repo.split("/")[0], iconURL=icon, tintColor="63DFC4",
            localizedDescription="Pair your iPhone with Luma for Windows to browse your library and transfer original photos and videos over local Wi-Fi.",
            versions=[release]+[x for x in history if x["version"]!=version][:19],
-           appPermissions=dict(entitlements=[],privacy=privacy),
+           appPermissions=dict(entitlements=[dict(name="com.apple.security.application-groups")],privacy=privacy),
            version=version, versionDate=release["date"], downloadURL=release["downloadURL"], size=release["size"])
 source = dict(name="Luma",identifier="com.lumapair.source",sourceURL=root+"/source.json",
               iconURL=icon, tintColor="63DFC4", apps=[app],news=[])

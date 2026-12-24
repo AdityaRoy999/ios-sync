@@ -35,6 +35,7 @@ interface Bridge {
   unshare(): Promise<number>;
   receiveDocuments(ok: boolean): Promise<number>;
   connect(qr: string, files: boolean, quick: boolean): Promise<number>;
+  syncAll(): Promise<string[]>;
   disconnect(): Promise<void>;
   poll(): Promise<string>;
   pick(): Promise<string[]>;
@@ -257,7 +258,10 @@ function Screen() {
       presentingTools.current = false;
     }
   }
-  async function start() {
+  const universal = useRef(false);
+  async function start(all = false) {
+    universal.current = all;
+    if (all) setSection(0);
     if (!permission?.granted && !(await request()).granted) {
       pendingTool.current = "";
       Alert.alert(
@@ -293,11 +297,28 @@ function Screen() {
     const run = ++generation.current;
     setMode("busy");
     try {
+      if (universal.current) {
+        const pc = qr.match(/^https:\/\/([0-9.]+):/)?.[1];
+        if (!pc) throw new Error("Scan the current Windows code.");
+        const accepted = await new Promise<boolean>((resolve) =>
+          Alert.alert("Sync with " + pc + "?",
+            "Share your Photos library, albums and Luma folder. Export contacts and calendar events (one year each way). Enable text shortcuts for 15 minutes. Originals stay on demand. Screen, camera, microphone and remote control stay off.",
+            [{text:"Cancel",style:"cancel",onPress:()=>resolve(false)},
+             {text:"Sync all",onPress:()=>resolve(true)}]));
+        if (run !== generation.current) return;
+        if (!accepted) { stop(); return; }
+      }
       setFilesOnly(files);
       const n = await bridge.connect(qr, files, quick);
       if (run !== generation.current) return;
       setHost(qr.split("/")[2].split(":")[0]);
       setCount(n);
+      if (universal.current) {
+        const missed = await bridge.syncAll();
+        if (run !== generation.current) return;
+        setSharing(!missed.includes("Files"));
+        if (missed.length) Alert.alert("Some items skipped", missed.join(", ") + ". Check permissions and retry in Tools.");
+      }
       setMode("online");
       setStatus(
         files
@@ -670,6 +691,13 @@ function Screen() {
           </View>
         </View>
       </ScrollView>
+      {mode === "idle" && (
+        <Pressable accessibilityRole="button" onPress={() => void start(true)}
+          style={({pressed}) => ({alignSelf:"center",flexDirection:"row",alignItems:"center",gap:8,padding:12,opacity:pressed ? 0.6 : 1})}>
+          <Icon name="qrcode.viewfinder" size={18} />
+          <Text style={s.label}>Sync all with one code</Text>
+        </Pressable>
+      )}
       {mode !== "busy" && mode !== "scan" && (
         <Pressable
           accessibilityRole="button"
@@ -686,7 +714,7 @@ function Screen() {
                 : files
                   ? () => void documents()
                   : select
-              : start
+              : () => void start()
           }
         >
           {sending || receiving ? (

@@ -50,6 +50,8 @@ actor Library {
     if !files {
       guard await PHPhotoLibrary.requestAuthorization(for: .readWrite) == .authorized else { throw LinkError.access }
     }
+    SessionTicket.clear()
+    await share.clear()
     filesOnly = files
     link?.session.invalidateAndCancel()
     link = c
@@ -63,6 +65,24 @@ actor Library {
     let count = try await catalog(c)
     _ = try? await c.post("filesReady","both")
     return count
+  }
+  func syncAll() async throws -> [String] {
+    guard let c = link, !filesOnly else {throw LinkError.pairing}
+    var missed = [String]()
+    do { try SessionTicket.enable(c) } catch { missed.append("Clipboard shortcuts") }
+    do {
+      try await share.openLocal()
+      try await share.list("root",c)
+    } catch {
+      await share.clear()
+      missed.append("Files")
+    }
+    for name in ["contacts","calendar"] {
+      guard link === c else {throw LinkError.transfer}
+      do { try await Tools.personal("Export "+name,c) }
+      catch { missed.append(name.capitalized) }
+    }
+    return missed
   }
   func photosEnabled() -> Bool {link != nil && !filesOnly}
   func connection() -> Connection? {link}
@@ -87,6 +107,8 @@ actor Library {
   }
   func disconnect() async {
     guard let c = link else { return }
+    SessionTicket.clear()
+    if let url = try? SessionTicket.broadcastURL() { try? FileManager.default.removeItem(at:url) }
     selections.removeAll()
     link = nil
     await share.clear()
@@ -337,7 +359,14 @@ actor Library {
   }
   func poll() async throws -> String {
     guard let c = link else { throw LinkError.transfer }
-    let data = try await c.post("poll","1")
+    let data: Data
+    do { data = try await c.post("poll","1") }
+    catch let error as URLError where [.networkConnectionLost,.timedOut,.notConnectedToInternet].contains(error.code) {
+      // iOS may discard the idle socket during suspension.
+      try await Task.sleep(nanoseconds:500_000_000)
+      guard link === c else {throw LinkError.transfer}
+      data = try await c.post("poll","1")
+    }
     let jobs = try JSONDecoder().decode([Job].self,from:data)
     if let first = jobs.first {
       if first.op == "browse" || first.op == "getFile" {

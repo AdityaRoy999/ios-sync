@@ -28,6 +28,9 @@ public final class LumaModule: Module {
     AsyncFunction("connect") { (qr: String, files: Bool, quick: Bool) async throws -> Int in
       try await self.library.connect(qr,files:files || quick,quick:quick)
     }
+    AsyncFunction("syncAll") { () async throws -> [String] in
+      try await self.library.syncAll()
+    }
     AsyncFunction("discard") { (id: String) async in
       await self.library.discard(id)
     }

@@ -16,8 +16,8 @@ final class Tools: UITableViewController, VNDocumentCameraViewControllerDelegate
   private var closing=false
   private var activeItem=""
   private let descriptions=[
-    ["Send copied text or an image to Windows","Copy what you shared from Windows","Paste a web or Maps address","Trackpad, typing and slide controls"],
-    ["Send a multipage PDF","Send a new JPEG to Downloads","Show the camera in Windows Tools","Listen in Windows Tools","Share this app’s screen only","End the active capture"],
+    ["Send copied text or an image to Windows","Copy what you shared from Windows","Paste a web or Maps address","Trackpad, typing and slide controls","Use Shortcuts while Luma is in the background"],
+    ["Send a multipage PDF","Send a new JPEG to Downloads","Show the camera in Windows Tools","Listen in Windows Tools","Share this app’s screen only","Continue across apps using iOS Broadcast","End the active capture"],
     ["Names, email and phone numbers as vCard","Event titles and times as ICS","New originals in Pictures / Luma","Choose documents in Files"],
     ["Encrypt a file up to 32 MiB on this phone","Use biometrics to save a decrypted copy"],
     ["Find a PC on Wi-Fi and scan its private QR code"]]
@@ -29,8 +29,8 @@ final class Tools: UITableViewController, VNDocumentCameraViewControllerDelegate
   private var job: Task<Void,Never>?
   private var temporary:URL?
   private let groups=[
-    ("Continuity",["Send clipboard","Receive clipboard","Continue on PC","Remote & presenter"]),
-    ("Capture",["Scan to PDF","Take photo","Camera stream","Microphone stream","Mirror Luma","Stop streaming"]),
+    ("Continuity",["Send clipboard","Receive clipboard","Continue on PC","Remote & presenter","Clipboard shortcuts"]),
+    ("Capture",["Scan to PDF","Take photo","Camera stream","Microphone stream","Mirror Luma","Broadcast screen","Stop streaming"]),
     ("Personal data",["Export contacts","Export calendar","Back up Photos","Back up files"]),
     ("Private vault",["Protect a copy","Unlock & export"]),
     ("Local Wi-Fi",["Find nearby PCs"])]
@@ -145,10 +145,10 @@ final class Tools: UITableViewController, VNDocumentCameraViewControllerDelegate
     cell.detailTextLabel?.font = .preferredFont(forTextStyle:.footnote)
     cell.accessibilityTraits.insert(.button)
     cell.textLabel?.text=groups[indexPath.section].1[indexPath.row]
-    let icons=[["doc.on.clipboard","clipboard","link","cursorarrow"],["doc.viewfinder","camera","video","mic","rectangle.on.rectangle","stop.circle"],["person.crop.circle","calendar","photo.stack","folder"],["lock","faceid"],["wifi"]]
+    let icons=[["doc.on.clipboard","clipboard","link","cursorarrow","bolt.fill"],["doc.viewfinder","camera","video","mic","rectangle.on.rectangle","dot.radiowaves.left.and.right","stop.circle"],["person.crop.circle","calendar","photo.stack","folder"],["lock","faceid"],["wifi"]]
     cell.imageView?.image=UIImage(systemName:icons[indexPath.section][indexPath.row])
     cell.imageView?.tintColor = .systemMint
-    if indexPath.section==1 && indexPath.row==5 {
+    if indexPath.section==1 && indexPath.row==6 {
       cell.textLabel?.textColor = .systemRed
     } else {cell.accessoryType = .disclosureIndicator}
     return cell
@@ -236,6 +236,19 @@ final class Tools: UITableViewController, VNDocumentCameraViewControllerDelegate
     guard let c=link else {requestPair(item);return}
     if item=="Back up Photos" && !photos {requestPair(item);return}
     switch item {
+    case "Clipboard shortcuts":
+      confirm("Allow text transfers for 15 minutes while unlocked? In Shortcuts, use Get Clipboard → Send text to Luma, or Receive text from Luma → Copy to Clipboard. Disconnect to revoke.") { [weak self] in
+        do { try SessionTicket.enable(c); self?.status("Shortcuts enabled for 15 minutes") }
+        catch { self?.status(error.localizedDescription) }
+      }
+    case "Broadcast screen":
+      confirm("Your paired PC will see the whole screen, including notifications. Turn on Focus to hide alerts. Audio stays off.") { [weak self] in
+        do {
+          let sheet = BroadcastPicker()
+          try sheet.prepare(c)
+          self?.showWhenReady(sheet)
+        } catch { self?.explain("Broadcast unavailable",error.localizedDescription) }
+      }
     case "Send clipboard":
       run { [self] in
         let paste=UIPasteboard.general
@@ -300,7 +313,7 @@ final class Tools: UITableViewController, VNDocumentCameraViewControllerDelegate
           if item=="Back up Photos" {
             let result=try await self.library.backup(c)
             self.status(result)
-          } else { try await self.personal(item,c); self.status("Saved to Downloads / Luma") }
+          } else { try await Tools.personal(item,c); self.status("Saved to Downloads / Luma") }
         }
       }
     }
@@ -351,13 +364,13 @@ final class Tools: UITableViewController, VNDocumentCameraViewControllerDelegate
       status("\(sent) new files backed up")
     }}
   }
-  func send(_ data:Data,_ filename:String,_ c:Connection) async throws {
+  static func send(_ data:Data,_ filename:String,_ c:Connection) async throws {
     let url=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer {try? FileManager.default.removeItem(at:url)}
     try data.write(to:url)
     try await c.upload(url,name:filename,id:DocumentShare.token(),action:"document")
   }
-  func personal(_ item:String,_ c:Connection) async throws {
+  static func personal(_ item:String,_ c:Connection) async throws {
     if item=="Export contacts" {
       let store=CNContactStore()
       guard try await store.requestAccess(for:.contacts) else {throw LinkError.access}
@@ -389,7 +402,7 @@ final class Tools: UITableViewController, VNDocumentCameraViewControllerDelegate
   func imagePickerController(_ picker:UIImagePickerController,didFinishPickingMediaWithInfo info:[UIImagePickerController.InfoKey:Any]){
     picker.dismiss(animated:true)
     guard let c=link,let image=info[.originalImage] as? UIImage,let data=image.jpegData(compressionQuality:1) else {status("Photo not available");return}
-    run {try await self.send(data,"Capture.jpg",c);self.status("Photo sent")}
+    run {try await Tools.send(data,"Capture.jpg",c);self.status("Photo sent")}
   }
   func documentCameraViewControllerDidCancel(_ controller:VNDocumentCameraViewController){controller.dismiss(animated:true)}
   func documentCameraViewController(_ controller:VNDocumentCameraViewController,didFailWithError error:Error){controller.dismiss(animated:true);status("Scan failed")}
@@ -404,6 +417,6 @@ final class Tools: UITableViewController, VNDocumentCameraViewControllerDelegate
         image.draw(in:rect)
       }
     }
-    run {try await self.send(pdf,"Scan.pdf",c);self.status("PDF sent")}
+    run {try await Tools.send(pdf,"Scan.pdf",c);self.status("PDF sent")}
   }
 }

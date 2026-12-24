@@ -32,6 +32,8 @@ jobs:
           npx expo prebuild --platform ios --no-install
           cd ios
           pod install
+          ruby ../broadcast/prepare.rb
+          xcodebuild -project Broadcast.xcodeproj -target LumaBroadcast -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/broadcast" build
       - name: Compile unsigned device build
         working-directory: phone/ios
         run: |
@@ -55,6 +57,13 @@ jobs:
           mkdir Payload
           ditto "$app" Payload/Luma.app
           test -s Payload/Luma.app/main.jsbundle
+          mkdir -p Payload/Luma.app/PlugIns
+          ext=Payload/Luma.app/PlugIns/LumaBroadcast.appex
+          ditto "$RUNNER_TEMP/broadcast/LumaBroadcast.appex" "$ext"
+          test -s "$ext/LumaBroadcast"
+          test -d Payload/Luma.app/Metadata.appintents
+          codesign -f -s - --entitlements phone/ios/Shared.entitlements "$ext"
+          codesign -f -s - --entitlements phone/ios/Shared.entitlements Payload/Luma.app
           ditto -c -k --keepParent Payload Luma.ipa
           unzip -tq Luma.ipa
       - uses: actions/upload-artifact@v4

@@ -38,6 +38,7 @@ struct Job: Codable {
   let files: [File]?
 }
 final class Connection: @unchecked Sendable {
+  let qr: String
   let base: URL
   let session: URLSession
   init(_ qr: String) throws {
@@ -51,6 +52,7 @@ final class Connection: @unchecked Sendable {
     guard ip.count == 4, ip.map({String($0)}).joined(separator: ".") == host,
           ip[0] == 10 || (ip[0] == 192 && ip[1] == 168) || (ip[0] == 172 && (16...31).contains(ip[1])) || (ip[0] == 169 && ip[1] == 254)
     else { throw LinkError.pairing }
+    self.qr = qr
     base = url.deletingLastPathComponent()
     let config = URLSessionConfiguration.ephemeral
     config.allowsCellularAccess = false

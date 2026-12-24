@@ -18,13 +18,21 @@ actor DocumentShare {
   private var current: URL?
   private var handles = [String:URL]()
   func clear() {
-    root?.stopAccessingSecurityScopedResource()
+    if scoped { root?.stopAccessingSecurityScopedResource() }
+    scoped=false
     root=nil
     current=nil
     handles.removeAll()
   }
+  private var scoped = false
+  func openLocal() throws {
+    clear()
+    root = try FileManager.default.url(for:.documentDirectory,in:.userDomainMask,appropriateFor:nil,create:true)
+    current = root
+  }
   func open(_ url: URL) throws {
     guard url.startAccessingSecurityScopedResource() else { throw LinkError.invalid }
+    scoped=true
     root=url
     current=url
   }
