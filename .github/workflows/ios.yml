@@ -32,6 +32,7 @@ jobs:
           npx expo prebuild --platform ios --no-install
           cd ios
           pod install
+          xcrun --sdk iphoneos swiftc -typecheck -target arm64-apple-ios16.4 -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -swift-version 5 ../ClipboardIntents.swift ../modules/luma/ios/{Connection,Bulk,SessionTicket}.swift
           ruby ../broadcast/prepare.rb
           xcodebuild -project Broadcast.xcodeproj -target LumaBroadcast -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/broadcast" build
       - name: Compile unsigned device build

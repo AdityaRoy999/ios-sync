@@ -237,7 +237,7 @@ final class Tools: UITableViewController, VNDocumentCameraViewControllerDelegate
     if item=="Back up Photos" && !photos {requestPair(item);return}
     switch item {
     case "Clipboard shortcuts":
-      confirm("Allow text transfers for 15 minutes while unlocked? In Shortcuts, use Get Clipboard → Send text to Luma, or Receive text from Luma → Copy to Clipboard. Disconnect to revoke.") { [weak self] in
+      confirm("Allow text and image transfers for 15 minutes while unlocked? In Shortcuts, use Get Clipboard → Send text to Luma, or Receive text from Luma → Copy to Clipboard. Disconnect to revoke.") { [weak self] in
         do { try SessionTicket.enable(c); self?.status("Shortcuts enabled for 15 minutes") }
         catch { self?.status(error.localizedDescription) }
       }

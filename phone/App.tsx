@@ -302,7 +302,7 @@ function Screen() {
         if (!pc) throw new Error("Scan the current Windows code.");
         const accepted = await new Promise<boolean>((resolve) =>
           Alert.alert("Sync with " + pc + "?",
-            "Share your Photos library, albums and Luma folder. Export contacts and calendar events (one year each way). Enable text shortcuts for 15 minutes. Originals stay on demand. Screen, camera, microphone and remote control stay off.",
+            "Share your Photos library, albums and Luma folder. Export contacts and calendar events (one year each way). Enable clipboard shortcuts for 15 minutes. Originals stay on demand. Screen, camera, microphone and remote control stay off.",
             [{text:"Cancel",style:"cancel",onPress:()=>resolve(false)},
              {text:"Sync all",onPress:()=>resolve(true)}]));
         if (run !== generation.current) return;
