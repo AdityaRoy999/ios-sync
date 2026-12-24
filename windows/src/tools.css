@@ -7,8 +7,16 @@
 #toolbox .primary{background:#1979e9}
 #toolbox button:hover{filter:brightness(1.18);background-color:#ffffff23}
 #toolbox .circle{padding:0;width:34px}
-.toolTabs{background:#10101388;padding:4px;border-radius:18px;gap:3px;margin:20px 0 10px}
-#toolbox .toolTabs button{flex:1;background:none;height:30px;color:#bdbec4}
+.toolTabs{
+  --tab-radius:18px;
+  --tab-inset:4px;
+  background:#10101388;
+  padding:var(--tab-inset);
+  border-radius:calc(var(--tab-radius) + var(--tab-inset));
+  gap:3px;
+  margin:20px 0 10px;
+}
+#toolbox .toolTabs button{flex:1;background:none;height:calc(2 * var(--tab-radius));border-radius:var(--tab-radius);color:#bdbec4}
 #toolbox button[aria-pressed=true]{color:white;background:#ffffff20;box-shadow:0 2px 6px #0002}
 #toolbox article{padding:18px 4px}
 #toolbox article>div{flex:1}
